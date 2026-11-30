@@ -208,11 +208,11 @@ test("the overview has every part it can get, even when one fails", async () => 
 test("the market rate comes with how far the bridge's rate is from it", async () => {
   const op = createBridgeOperator({
     lightningFork: fakeNode({ "GET /v2/bridge/status": lndStatus(), "GET /v2/bridge/info": { directions: [] }, "GET /v1/macaroon/ids": { root_key_ids: [] } }),
-    reference: { get: async () => ({ rate: 0.004, source: "Neoxa", at: 1791000000, volatility: 0.01 }) },
+    reference: { get: async () => ({ rate: 0.004, source: "NonKYC", at: 1791000000, volatility: 0.01 }) },
     now: () => 1791000100,
   });
   const o = await op.overview();
-  assert.equal(o.market.source, "Neoxa");
+  assert.equal(o.market.source, "NonKYC");
   assert.ok(Math.abs(o.market.difference - 0.25) < 1e-9, String(o.market.difference));
   assert.equal(o.market.volatility, undefined, "only what the page uses");
 });
@@ -720,11 +720,15 @@ test("a journal Lightning Fork can't read leaves unfinished unknown, not none", 
 
 test("following the market, the rate step is the market being readable", () => {
   const market = normaliseStatus(lndStatus({
-    rate_source: "neoxa", rate: 0.0060173, rate_cross_check: 0.0060057,
+    rate_source: "market", rate: 0.0060173, rate_cross_check: 0.0060057,
     rate_volatility: 0.004, fee_to_sha256: 0.015, fee_to_blake2b: 0.01,
     rate_set_at: "1791000090", rate_expires_at: "1791000180",
   }));
-  assert.equal(market.rateSource, "neoxa");
+  assert.equal(market.rateSource, "market");
+  // Releases before the Neoxa exchange closed called the market "neoxa".
+  const before = normaliseStatus(lndStatus({ rate_source: "neoxa", rate: 0.0060173 }));
+  assert.equal(before.rateSource, "market");
+  assert.equal(rateState(before, 1791000100), "market");
   assert.equal(market.rateCrossCheck, 0.0060057);
   assert.equal(market.feeToSHA256, 0.015);
   assert.equal(market.feeToBLAKE2b, 0.01);
@@ -737,7 +741,7 @@ test("following the market, the rate step is the market being readable", () => {
   assert.equal(steps.find((x) => x.id === "market").done, true);
 
   const unreadable = normaliseStatus(lndStatus({
-    rate_source: "neoxa", rate: 0.0060173,
+    rate_source: "market", rate: 0.0060173,
     refusals: ["quoting nothing while the market's two readings disagree: price sources disagree: …"],
   }));
   assert.equal(rateState(unreadable, 1791000100), "market_unavailable");
@@ -747,7 +751,7 @@ test("following the market, the rate step is the market being readable", () => {
   assert.match(step.detail, /disagree/);
   assert.match(marketRefusal(unreadable), /^quoting nothing/);
 
-  const first = normaliseStatus(lndStatus({ rate_source: "neoxa", rate: 0, refusals: ["no rate yet: reading the market"] }));
+  const first = normaliseStatus(lndStatus({ rate_source: "market", rate: 0, refusals: ["no rate yet: reading the market"] }));
   assert.equal(rateState(first, 1791000100), "market_unavailable");
 
   // A Lightning Fork too old to name its source had only the operator's own.

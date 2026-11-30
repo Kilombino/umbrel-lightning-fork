@@ -41,8 +41,8 @@ Vue.filter("formatUnit", (unit, value) => {
 
 // An amount in the selected fiat currency while the price feed has a quote
 // for it, and in the other unit (BTC or sats) while it does not. The feed is
-// neoxa.exchange, where BTCB2 trades, with Coingecko for the conversion to
-// currencies other than dollars (backend logic/price.js); either can be down,
+// NonKYC, where BTCB2 trades, or CoinCodex, with Coingecko for the conversion
+// to currencies other than dollars (backend logic/price.js); either can be down,
 // and a stale or missing quote must never be dressed up as a figure.
 Vue.filter("satsToFiat", (value) => {
   if (isNaN(parseInt(value))) {

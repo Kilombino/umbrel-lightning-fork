@@ -43,7 +43,7 @@ export const STEPS = {
   market: {
     title: "Market rate",
     hint:
-      "Read from Neoxa every 30 seconds. While it cannot be read, or its two prices disagree, the bridge quotes nothing."
+      "Read from NonKYC every 30 seconds and checked against CoinCodex. While it cannot be read, or the prices disagree, the bridge quotes nothing."
   },
   participants: {
     title: "Invite participants",

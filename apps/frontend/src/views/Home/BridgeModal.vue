@@ -618,9 +618,9 @@
         <div ref="bridge-rate" class="mb-4">
           <h6 class="font-weight-bold">Rate and fees</h6>
           <div class="neu-card p-3">
-            <template v-if="overview.rateSource === 'neoxa'">
+            <template v-if="overview.rateSource === 'market'">
               <div class="kv">
-                <span>From the market (Neoxa)</span>
+                <span>From the market (NonKYC)</span>
                 <span class="text-right">
                   {{ overview.rate > 0 ? rateText(overview.rate) : "Not read yet" }}
                   <small v-if="overview.rate > 0" class="d-block text-muted">{{ costPerBitcoinSat(overview.rate) }}</small>
@@ -654,7 +654,7 @@
               </span>
             </div>
 
-            <template v-if="overview.rateSource !== 'neoxa'">
+            <template v-if="overview.rateSource !== 'market'">
               <label class="small font-weight-bold mt-2 mb-1" for="bridge-rate-input">New rate (BTC (SHA256) for 1 BTCB2)</label>
               <div class="d-flex flex-wrap align-items-center">
                 <b-form-input

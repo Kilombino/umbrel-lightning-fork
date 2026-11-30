@@ -261,9 +261,15 @@ function referenceFeed({ rate = REFERENCE, bid, ask, down = false, candles = [] 
       if (down) {
         throw new Error("connect ETIMEDOUT");
       }
-      return url.includes("ticker")
-        ? { success: true, pair: "BTCB2_BTC", ticker: { lastPrice: rate, bestBid: bid, bestAsk: ask } }
-        : { success: true, pair: "BTCB2_BTC", interval: "5m", candles };
+      // NonKYC's market and its five-minute bars (times in milliseconds);
+      // CoinCodex and BTC/USD not answering, which leaves NonKYC alone.
+      if (url.includes("getbysymbol")) {
+        return { symbol: "BTCB2/BTC", isActive: true, isPaused: false, lastPrice: rate, bestBid: bid, bestAsk: ask };
+      }
+      if (url.includes("candles")) {
+        return { bars: candles.map((c) => ({ ...c, time: c.time * 1000 })) };
+      }
+      throw new Error("connect ECONNREFUSED");
     },
     clock: () => NOW,
     log: () => {},

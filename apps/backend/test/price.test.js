@@ -1,4 +1,4 @@
-// The fiat estimate against the bytes the two services actually send, and
+// The fiat estimate against the bytes the services actually send, and
 // against each of them being down. The fixtures are unedited captures from the
 // live endpoints, so they carry every field those services send rather than
 // the ones considered while writing the parsers.
@@ -8,19 +8,26 @@ const path = require("path");
 
 const price = require("../logic/price.js");
 
-const tickers = require(path.join(__dirname, "fixtures", "neoxa-cmc-ticker.json"));
+const market = require(path.join(__dirname, "fixtures", "nonkyc-btcb2-usdt-market.json"));
+const coin = require(path.join(__dirname, "fixtures", "coincodex-btcb21.json"));
 const rates = require(path.join(__dirname, "fixtures", "coingecko-exchange-rates.json"));
 
-test("the live ticker feed yields a dollar price from the pair it is read from", () => {
-  assert.ok(Object.keys(tickers).length > 0, "the object is keyed by pair, and every key is data");
-  assert.ok(tickers[price.BTCB2_USD_PAIR], "the pair the dollar price is read from");
-  const usd = price.btcb2Price(tickers);
+test("NonKYC's live market yields a dollar price", () => {
+  const usd = price.nonKYCPrice(market);
   assert.ok(usd !== null && usd > 0, "a real capture must yield a price");
+  assert.equal(usd, Number(market.lastPrice));
 });
 
-test("the live feed still carries untraded pairs, which report zero and must not read as a price", () => {
-  const untraded = Object.values(tickers).filter(t => t.last_price === 0);
-  assert.ok(untraded.length > 0, "the guard against zero is exercised by real data");
+test("CoinCodex's live answer yields a dollar price for this coin only", () => {
+  const usd = price.coinCodexPrice(coin);
+  assert.ok(usd !== null && usd > 0, "a real capture must yield a price");
+  // Its own "BTCB2" is another coin, worth hundreds of times more.
+  assert.equal(price.coinCodexPrice({ symbol: "BTCB2", slug: "bitcoin-avalanche-bridged-btc-b", last_price_usd: 58800 }), null);
+  assert.equal(price.coinCodexPrice({ slug: "bitcoin-blake2b", last_price_usd: 0 }), null);
+  assert.equal(price.coinCodexPrice(null), null);
+});
+
+test("zero, garbage and missing prices are not prices", () => {
   assert.equal(price.validPrice(0), null);
   assert.equal(price.validPrice(-1), null);
   assert.equal(price.validPrice("NaN"), null);
@@ -29,11 +36,14 @@ test("the live feed still carries untraded pairs, which report zero and must not
   assert.equal(price.validPrice("173.5"), 173.5);
 });
 
-test("a feed without the pair yields no price", () => {
-  assert.equal(price.btcb2Price({}), null);
-  assert.equal(price.btcb2Price(null), null);
-  assert.equal(price.btcb2Price({ BTCB2_USDC: { last_price: 0 } }), null);
-  assert.equal(price.btcb2Price([]), null);
+test("another market, a paused one, or one without a last trade yields no price", () => {
+  assert.equal(price.nonKYCPrice({}), null);
+  assert.equal(price.nonKYCPrice(null), null);
+  assert.equal(price.nonKYCPrice([]), null);
+  assert.equal(price.nonKYCPrice({ ...market, symbol: "BTCB2/BTC" }), null);
+  assert.equal(price.nonKYCPrice({ ...market, isActive: false }), null);
+  assert.equal(price.nonKYCPrice({ ...market, isPaused: true }), null);
+  assert.equal(price.nonKYCPrice({ ...market, lastPrice: "0" }), null);
 });
 
 test("the live rate table yields the dollar quote and the fiat list", () => {
@@ -79,11 +89,11 @@ test("a dollar price is restated by the ratio of two fiat quotes, so the BTC pri
   assert.equal(price.usdToCurrency(100, 50000, null), null);
 });
 
-function fake({ neoxa = tickers, coingecko = rates } = {}) {
+function fake({ nonkyc = market, coincodex = coin, coingecko = rates } = {}) {
   const calls = [];
   const fetchJson = async url => {
     calls.push(url);
-    const body = url === price.NEOXA_TICKER_URL ? neoxa : coingecko;
+    const body = url === price.NONKYC_MARKET_URL ? nonkyc : url === price.COINCODEX_URL ? coincodex : coingecko;
     if (body instanceof Error) {
       throw body;
     }
@@ -97,7 +107,7 @@ function fake({ neoxa = tickers, coingecko = rates } = {}) {
 test("with both services up every listed currency has a price", async () => {
   const { logic } = fake();
   const usd = await logic.getPrice("USD");
-  assert.equal(usd, price.btcb2Price(tickers));
+  assert.equal(usd, price.nonKYCPrice(market));
   const eur = await logic.getPrice("eur");
   assert.equal(eur, usd * (price.getRate(rates, "EUR") / price.getRate(rates, "USD")));
   const currencies = await logic.getSupportedCurrencies();
@@ -107,8 +117,20 @@ test("with both services up every listed currency has a price", async () => {
   assert.equal(await logic.getPrice("BTC"), null, "a crypto quote is not a fiat conversion");
 });
 
-test("with Neoxa down there is no price in any currency", async () => {
-  const { logic } = fake({ neoxa: new Error("connect ECONNREFUSED") });
+test("with NonKYC down or paused CoinCodex's price stands in, asked only then", async () => {
+  for (const nonkyc of [new Error("connect ECONNREFUSED"), { ...market, isPaused: true }]) {
+    const { logic, calls } = fake({ nonkyc });
+    assert.equal(await logic.getPrice("USD"), price.coinCodexPrice(coin));
+    assert.ok((await logic.getPrice("EUR")) > 0);
+    assert.ok(calls.includes(price.COINCODEX_URL));
+  }
+  const { logic, calls } = fake();
+  await logic.getPrice("USD");
+  assert.ok(!calls.includes(price.COINCODEX_URL), "CoinCodex is not asked while NonKYC answers");
+});
+
+test("with NonKYC and CoinCodex down there is no price in any currency", async () => {
+  const { logic } = fake({ nonkyc: new Error("connect ECONNREFUSED"), coincodex: new Error("timeout") });
   assert.equal(await logic.getPrice("USD"), null);
   assert.equal(await logic.getPrice("EUR"), null);
   assert.ok((await logic.getSupportedCurrencies()).includes("EUR"), "the picker still lists what Coingecko can convert");
@@ -116,13 +138,13 @@ test("with Neoxa down there is no price in any currency", async () => {
 
 test("with Coingecko down dollars still work and only dollars are offered", async () => {
   const { logic } = fake({ coingecko: new Error("429 Too Many Requests") });
-  assert.equal(await logic.getPrice("USD"), price.btcb2Price(tickers));
+  assert.equal(await logic.getPrice("USD"), price.nonKYCPrice(market));
   assert.equal(await logic.getPrice("EUR"), null);
   assert.deepEqual(await logic.getSupportedCurrencies(), ["USD"]);
 });
 
 test("a feed that answers with something unusable counts as down", async () => {
-  const { logic } = fake({ neoxa: "<html>maintenance</html>", coingecko: { unexpected: true } });
+  const { logic } = fake({ nonkyc: "<html>maintenance</html>", coincodex: { slug: "other" }, coingecko: { unexpected: true } });
   assert.equal(await logic.getPrice("USD"), null);
   assert.deepEqual(await logic.getSupportedCurrencies(), ["USD"]);
 });
@@ -135,7 +157,7 @@ test("concurrent callers share one fetch", async () => {
     most = Math.max(most, inFlight);
     await new Promise(resolve => setTimeout(resolve, 20));
     inFlight -= 1;
-    return url === price.NEOXA_TICKER_URL ? tickers : rates;
+    return url === price.NONKYC_MARKET_URL ? market : rates;
   };
   const logic = price.createPriceLogic({ fetchJson, log: () => {} });
   const answers = await Promise.all([
@@ -153,18 +175,18 @@ test("answers are cached, and a failure is retried after its own shorter interva
   await logic.getPrice("EUR");
   await logic.getPrice("EUR");
   await logic.getPrice("USD");
-  assert.equal(calls.filter(u => u === price.NEOXA_TICKER_URL).length, 1, "one ticker fetch within the price TTL");
+  assert.equal(calls.filter(u => u === price.NONKYC_MARKET_URL).length, 1, "one ticker fetch within the price TTL");
   assert.equal(calls.filter(u => u === price.COINGECKO_RATES_URL).length, 1, "one rate fetch within the rates TTL");
   tick(price.PRICE_TTL_MS + 1);
   await logic.getPrice("EUR");
-  assert.equal(calls.filter(u => u === price.NEOXA_TICKER_URL).length, 2, "refetched once the price TTL passed");
+  assert.equal(calls.filter(u => u === price.NONKYC_MARKET_URL).length, 2, "refetched once the price TTL passed");
   assert.equal(calls.filter(u => u === price.COINGECKO_RATES_URL).length, 1, "rates are still fresh");
 
-  const down = fake({ neoxa: new Error("timeout") });
+  const down = fake({ nonkyc: new Error("timeout"), coincodex: new Error("timeout") });
   await down.logic.getPrice("USD");
   await down.logic.getPrice("USD");
-  assert.equal(down.calls.length, 1, "an outage is not retried on every poll");
+  assert.equal(down.calls.length, 2, "an outage is not retried on every poll");
   down.tick(price.FAILURE_TTL_MS + 1);
   await down.logic.getPrice("USD");
-  assert.equal(down.calls.length, 2, "but it is retried after the failure interval");
+  assert.equal(down.calls.length, 4, "but it is retried after the failure interval");
 });

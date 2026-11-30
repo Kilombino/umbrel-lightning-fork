@@ -186,12 +186,13 @@ function normaliseStatus(s) {
     rate: int(s.rate),
     rateSetAt: int(s.rate_set_at),
     rateExpiresAt: int(s.rate_expires_at),
-    // Where the rate comes from: "neoxa" (the market, read live) or "fixed"
-    // (the operator's own). A Lightning Fork too old to say had only the
+    // Where the rate comes from: "market" (the market, read live) or "fixed"
+    // (the operator's own). Releases before the Neoxa exchange closed called
+    // the market "neoxa"; a Lightning Fork too old to say had only the
     // operator's own.
-    rateSource: s.rate_source || "fixed",
-    // Following the market: the cross-check's reading (BTCB2_USDC over
-    // BTC/USD) and how far the market moved in the last minutes.
+    rateSource: s.rate_source === "neoxa" ? "market" : s.rate_source || "fixed",
+    // Following the market: the cross-check's reading (NonKYC's BTCB2_USDT
+    // over BTC/USD) and how far the market moved in the last minutes.
     rateCrossCheck: Number(s.rate_cross_check) || 0,
     rateVolatility: Number(s.rate_volatility) || 0,
     // Each direction's fee before the market and the position widen it;
@@ -259,7 +260,7 @@ function checklist(status, { participants = null, now = () => Date.now() / 1000,
   });
 
   const rate = rateState(status, now());
-  if (status.rateSource === "neoxa") {
+  if (status.rateSource === "market") {
     // Nothing to set: the step is the market being readable.
     steps.push({ id: "market", done: rate === "market", detail: rate === "market" ? "" : marketRefusal(status) });
   } else {
@@ -308,7 +309,7 @@ function marketRefusal(status) {
 // why). The operator's own: "unset", "fresh", "ageing" (past three quarters of
 // its life, time to look at it) or "expired" (the bridge refuses quotes).
 function rateState(status, now) {
-  if (status.rateSource === "neoxa") {
+  if (status.rateSource === "market") {
     return status.rate > 0 && !marketRefusal(status) ? "market" : "market_unavailable";
   }
   if (!(status.rate > 0)) {

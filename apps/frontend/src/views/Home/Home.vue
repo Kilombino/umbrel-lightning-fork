@@ -138,7 +138,7 @@
                   ></b-form-select>
                 </div>
                 <small class="d-block mt-2" style="opacity: 0.4">
-                  BTCB2 priced at neoxa.exchange
+                  BTCB2 priced at NonKYC
                 </small>
               </div>
             </b-dropdown-group>

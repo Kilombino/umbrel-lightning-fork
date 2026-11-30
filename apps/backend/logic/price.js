@@ -1,23 +1,29 @@
-// The fiat estimate, the way Sparrow BLAKE2b does it.
+// The fiat estimate.
 //
-// BTCB2 trades on neoxa.exchange, and its deepest dollar market there is
-// BTCB2_USDC, so that pair's last trade is the dollar price; USDC is treated
-// as a dollar. It is not BTCB2_BTC times an outside BTC price, the obvious
-// construction: Neoxa's own BTC market is thin enough to drift a few percent
-// from the wider market, and multiplying by an outside price counts that gap
-// twice. Other currencies borrow a conversion from Coingecko's rate
-// table, the ratio of its BTC-in-currency quote to its BTC-in-dollars quote.
-// That cancels BTC out entirely, so Coingecko's opinion of what bitcoin (the
-// other chain's coin) is worth cannot reach the result.
+// BTCB2 trades on NonKYC, and its dollar market there is BTCB2_USDT, so that
+// pair's last trade is the dollar price; USDT is treated as a dollar. It is
+// not BTCB2_BTC times an outside BTC price, the obvious construction: a thin
+// BTC market can drift a few percent from the wider market, and multiplying
+// by an outside price counts that gap twice. When NonKYC cannot be read, or
+// has paused that market, CoinCodex's price for the coin (BTCB21 there, shown
+// as XBT) stands in. Other currencies borrow a conversion from Coingecko's
+// rate table, the ratio of its BTC-in-currency quote to its BTC-in-dollars
+// quote. That cancels BTC out entirely, so Coingecko's opinion of what
+// bitcoin (the other chain's coin) is worth cannot reach the result.
 //
-// With Neoxa unreachable there is no price at all; with Coingecko unreachable
-// dollars still work and the other currencies do not. A pair that has never
-// traded reports zero, and zero shown as a price reads as "worth nothing"
-// rather than "unknown", so it is treated as absent. Both feeds are cached so
-// a page that polls does not turn into a request per second.
-const NEOXA_TICKER_URL = "https://neoxa.exchange/api/v1/cmc/ticker";
+// With NonKYC and CoinCodex both unreachable there is no price at all; with
+// Coingecko unreachable dollars still work and the other currencies do not.
+// A pair that has never traded reports zero, and zero shown as a price reads
+// as "worth nothing" rather than "unknown", so it is treated as absent. The
+// feeds are cached so a page that polls does not turn into a request per
+// second.
+const NONKYC_MARKET_URL = "https://api.nonkyc.io/api/v2/market/getbysymbol/BTCB2_USDT";
+const NONKYC_SYMBOL = "BTCB2/USDT";
+// CoinCodex's own "BTCB2" is another coin: this one is BTCB21, and the
+// answer's slug is checked too.
+const COINCODEX_URL = "https://coincodex.com/api/coincodex/get_coin/BTCB21";
+const COINCODEX_SLUG = "bitcoin-blake2b";
 const COINGECKO_RATES_URL = "https://api.coingecko.com/api/v3/exchange_rates";
-const BTCB2_USD_PAIR = "BTCB2_USDC";
 const USD = "USD";
 
 const PRICE_TTL_MS = 60 * 1000;
@@ -40,14 +46,24 @@ function validPrice(lastPrice) {
   return price;
 }
 
-// BTCB2 in dollars out of the ticker feed (an object keyed by pair), or null
-// if the feed does not carry a usable one.
-function btcb2Price(tickers) {
-  if (!tickers || typeof tickers !== "object") {
+// BTCB2 in dollars out of NonKYC's BTCB2_USDT market, or null if it is not
+// this market, is not trading, or carries no usable last trade.
+function nonKYCPrice(market) {
+  if (!market || typeof market !== "object" || market.symbol !== NONKYC_SYMBOL) {
     return null;
   }
-  const ticker = tickers[BTCB2_USD_PAIR];
-  return ticker ? validPrice(ticker.last_price) : null;
+  if (market.isActive !== true || market.isPaused === true) {
+    return null;
+  }
+  return validPrice(market.lastPrice);
+}
+
+// BTCB2 in dollars out of CoinCodex's answer, or null if it is not this coin.
+function coinCodexPrice(coin) {
+  if (!coin || typeof coin !== "object" || coin.slug !== COINCODEX_SLUG) {
+    return null;
+  }
+  return validPrice(coin.last_price_usd);
 }
 
 // A rate table entry by currency code, whatever case the table uses.
@@ -84,8 +100,8 @@ function fiatCurrencies(rates) {
 }
 
 // The convertible currencies with dollars first: dollars need nothing but
-// Neoxa, so a Coingecko outage must not take away the one currency that
-// still works.
+// NonKYC or CoinCodex, so a Coingecko outage must not take away the one
+// currency that still works.
 function withUsd(converted) {
   const currencies = [USD];
   for (const currency of converted) {
@@ -174,7 +190,14 @@ function createPriceLogic({ fetchJson = defaultFetchJson, now = monotonicNow, lo
     return pending;
   }
 
-  const getBtcb2Usd = async () => btcb2Price(await cached(NEOXA_TICKER_URL, PRICE_TTL_MS));
+  // NonKYC's price, else CoinCodex's, asked only when NonKYC has none.
+  const getBtcb2Usd = async () => {
+    const price = nonKYCPrice(await cached(NONKYC_MARKET_URL, PRICE_TTL_MS));
+    if (price !== null) {
+      return price;
+    }
+    return coinCodexPrice(await cached(COINCODEX_URL, PRICE_TTL_MS));
+  };
   const getCoinGeckoRates = () => cached(COINGECKO_RATES_URL, RATES_TTL_MS);
 
   // BTCB2 in `currency`, or null when either feed the answer needs is down
@@ -207,13 +230,14 @@ module.exports = {
   createPriceLogic,
   defaultFetchJson,
   validPrice,
-  btcb2Price,
+  nonKYCPrice,
+  coinCodexPrice,
   getRate,
   fiatCurrencies,
   withUsd,
   usdToCurrency,
-  BTCB2_USD_PAIR,
-  NEOXA_TICKER_URL,
+  NONKYC_MARKET_URL,
+  COINCODEX_URL,
   COINGECKO_RATES_URL,
   PRICE_TTL_MS,
   RATES_TTL_MS,
