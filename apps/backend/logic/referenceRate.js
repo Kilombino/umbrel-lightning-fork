@@ -239,7 +239,13 @@ function createReferenceRate({
     if (!rate) {
       return null;
     }
-    if (!withinOutsideBound(rate, coinCodexUsd(coinCodex), dollars)) {
+    const outside = coinCodexUsd(coinCodex);
+    if (!outside || !dollars) {
+      // NonKYC alone: say so, so that a CoinCodex answer that has changed
+      // shape does not turn the bound off unnoticed.
+      log(`[reference rate] checking against NonKYC alone: ${!outside ? "CoinCodex's price" : "BTC/USD"} could not be read`);
+    }
+    if (!withinOutsideBound(rate, outside, dollars)) {
       log(`[reference rate] NonKYC's ${rate} is more than ${OUTSIDE_GAP * 100}% from CoinCodex's price`);
       return null;
     }

@@ -147,7 +147,7 @@ export function marketLine(overview) {
   }
   if (overview.rateCrossCheck > 0) {
     const gap = Math.abs(overview.rateCrossCheck / overview.rate - 1);
-    parts.push(`its BTCB2_USDC price agrees within ${(gap * 100).toFixed(1)}%`);
+    parts.push(`its dollar market agrees within ${(gap * 100).toFixed(1)}%`);
   }
   if (overview.rateVolatility >= 0.005) {
     parts.push(`it moved ${(overview.rateVolatility * 100).toFixed(1)}% in the last minutes, which is added to the fee`);

@@ -52,7 +52,7 @@ function nonKYCPrice(market) {
   if (!market || typeof market !== "object" || market.symbol !== NONKYC_SYMBOL) {
     return null;
   }
-  if (market.isActive !== true || market.isPaused === true) {
+  if (market.isActive !== true || market.isPaused === true || market.pauseBuys === true || market.pauseSells === true) {
     return null;
   }
   return validPrice(market.lastPrice);

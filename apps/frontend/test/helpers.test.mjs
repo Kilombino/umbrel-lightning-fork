@@ -131,7 +131,7 @@ test("the market rate's line says why nothing is quoted, or how it stands", () =
   assert.equal(bridge.marketLine({ rate: 0 }).text, "Reading the market");
   const line = bridge.marketLine({ rate: 0.006, rateSetAt: 1000, now: 1012, rateCrossCheck: 0.00603, rateVolatility: 0.012 });
   assert.equal(line.variant, "muted");
-  assert.match(line.text, /^Read 12 seconds ago; its BTCB2_USDC price agrees within 0\.5%; it moved 1\.2% in the last minutes/);
+  assert.match(line.text, /^Read 12 seconds ago; its dollar market agrees within 0\.5%; it moved 1\.2% in the last minutes/);
 });
 
 test("Advanced Settings refuses a fraction or a too-large number where lnd reads a whole one", async () => {
