@@ -179,3 +179,25 @@ test("a peer with no alias is named by its public key, not left loading", async 
   assert.equal(peerName(undefined), "");
   assert.equal(shortPubkey("02abcd"), "02abcd");
 });
+
+test("Tor unable to read the price: where to allow another way, on each platform", () => {
+  const refusal = "quoting nothing without a current market rate: the market could not be read: NonKYC's BTCB2_BTC market: over Tor: HTTP 403; over Tor on a new circuit: HTTP 403 (if NonKYC is refusing Tor, bridgerpc.feedfallback can read it another way, which shows NonKYC this node's IP address or a proxy's)";
+  const umbrel = bridge.marketLine({ marketRefusal: refusal, marketRoute: "tor_failed", platform: "umbrel" });
+  assert.equal(umbrel.variant, "danger");
+  assert.doesNotMatch(umbrel.text, /bridgerpc\.feedfallback/);
+  assert.match(umbrel.text, /HTTP 403\. Tor could not reach NonKYC\. If NonKYC is refusing Tor, When Tor can't read the price, below,/);
+  const startos = bridge.marketLine({ marketRefusal: refusal, marketRoute: "tor_failed", platform: "startos" });
+  assert.match(startos.text, /When Tor Cannot Read the Price in StartOS's Bridge action/);
+  // Any other refusal is shown as it is.
+  const other = bridge.marketLine({ marketRefusal: "quoting nothing while the market settles: x", marketRoute: "tor", platform: "umbrel" });
+  assert.equal(other.text, "Quoting nothing while the market settles: x");
+
+  const around = bridge.marketLine({ rate: 0.003, rateSetAt: 100, now: 130, marketRoute: "fallback" });
+  assert.match(around.text, /read around Tor, as you allowed/);
+  assert.doesNotMatch(bridge.marketLine({ rate: 0.003, rateSetAt: 100, now: 130, marketRoute: "tor" }).text, /around Tor/);
+
+  assert.match(bridge.feedFallbackSummary("off"), /Quote nothing/);
+  assert.match(bridge.feedFallbackSummary(undefined), /Quote nothing/);
+  assert.match(bridge.feedFallbackSummary("direct"), /your IP address/);
+  assert.equal(bridge.feedFallbackSummary("socks5://10.0.0.2:1080"), "Read through the proxy at 10.0.0.2:1080");
+});

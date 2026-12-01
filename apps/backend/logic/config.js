@@ -108,6 +108,9 @@ function bridgeConfig(bridge, rpchost = process.env.BRIDGE_SHA256_RPCHOST) {
     'bridgerpc.sha256.supervised': true,
     ...(rpchost ? {'bridgerpc.sha256.rpchost': rpchost} : {}),
     ...pricingConfig(bridge.pricing),
+    // How the price is read when Tor cannot: only ever written when the
+    // operator chose a way around Tor.
+    ...(typeof bridge.feedFallback === 'string' && bridge.feedFallback !== 'off' ? {'bridgerpc.feedfallback': bridge.feedFallback} : {}),
   };
   if (bridge.enabled !== true) {
     return bridge.sha256Node ? node : {};
@@ -151,6 +154,10 @@ const deriveConfigFile = async (configObject, bridge = {}) => {
       // the rate the market's: a fee cleared there, or a fixed rate set by
       // hand, must not survive in lnd.conf.
       if (bridge.pricing && (key === 'bridgerpc.ratesource' || key === 'bridgerpc.fixedrate' || Object.values(PRICING_KEYS).includes(key))) {
+        delete userLndConfig[key];
+      }
+      // Likewise the fallback around Tor, once chosen here.
+      if (typeof bridge.feedFallback === 'string' && key === 'bridgerpc.feedfallback') {
         delete userLndConfig[key];
       }
     }

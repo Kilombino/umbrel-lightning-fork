@@ -54,6 +54,11 @@ router.post("/directions", handle((req) => bridgeSwitch.instance().setDirections
 // two null for the fee). Restarts Lightning Fork while the bridge is on.
 router.post("/pricing", handle((req) => bridgeSwitch.instance().setPricing(body(req))));
 
+// On Umbrel, how the price is read when Tor cannot: {feedFallback: "off" |
+// "direct" | "socks5://host:port"}. Restarts Lightning Fork while the bridge
+// is on.
+router.post("/feed-fallback", handle((req) => bridgeSwitch.instance().setFeedFallback(body(req).feedFallback)));
+
 // A JSON number only: a form post (which a page elsewhere could make) carries
 // strings.
 router.post("/rate", handle((req) => {

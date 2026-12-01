@@ -145,6 +145,8 @@ function createBridgeSwitch({
       unavailable: chosen ? "" : unavailableSentence(list),
       backend: chosen ? chosen.name : "",
       pricing: pricingOf(bridge.pricing),
+      // "off", "direct", or the proxy without its credentials.
+      feedFallback: feedFallbackShown(feedFallbackOf(bridge.feedFallback)),
     };
   }
 
@@ -317,7 +319,100 @@ function createBridgeSwitch({
     return { pricing: next, restarting: true };
   }
 
-  return { info, set, setDirections, setPricing, reconcile };
+  // How the price is read when Tor cannot (bridgerpc.feedfallback): "off",
+  // "direct" or a socks5:// proxy. Reading around Tor shows NonKYC and
+  // CoinCodex an address, so it is only ever the operator's choice. Saved
+  // while off; applied at once, with a restart, while on.
+  async function setFeedFallback(value) {
+    return serial(() => setFeedFallbackNow(value));
+  }
+
+  async function setFeedFallbackNow(value) {
+    if (!umbrel) {
+      throw new ValidationError("On StartOS, choose this in the Bridge action, under When Tor Cannot Read the Price.", 409);
+    }
+    let next = validFeedFallback(value);
+    const settings = (await readSettings()) || {};
+    if (!settings.bridge || typeof settings.bridge.enabled !== "boolean") {
+      throw new ValidationError("Turn the bridge on in this window first. Until then it runs from lnd.conf, where bridgerpc.feedfallback sets this.", 409);
+    }
+    const lnd = settings.lnd && Object.keys(settings.lnd).length > 0 ? settings.lnd : defaultLnd;
+    const before = settings.bridge || {};
+    // The page shows a proxy without its password: the same proxy sent
+    // back keeps the one saved.
+    const saved = feedFallbackOf(before.feedFallback);
+    if (next !== saved && next === feedFallbackShown(saved)) {
+      next = saved;
+    }
+    if (typeof before.feedFallback === "string" && saved === next) {
+      return { feedFallback: next, restarting: false };
+    }
+    const bridge = { ...before, feedFallback: next };
+    if (before.enabled !== true) {
+      await writeLndConfig(lnd, bridge);
+      return { feedFallback: next, restarting: false };
+    }
+    await applyAndRestart(lnd, bridge, before);
+    return { feedFallback: next, restarting: true };
+  }
+
+  return { info, set, setDirections, setPricing, setFeedFallback, reconcile };
+}
+
+// A saved fallback, "off" for none or one this version cannot read.
+function feedFallbackOf(saved) {
+  try {
+    return validFeedFallback(saved === undefined || saved === null ? "off" : saved);
+  } catch (error) {
+    return "off";
+  }
+}
+
+// What the form sent, checked as Lightning Fork checks it
+// (lnrpc/bridgerpc/feed_route.go parseFeedFallback), since it refuses to
+// start the bridge with one it cannot read: off, direct, or
+// socks5://[user:password@]host:port with nothing after. Nothing lnd.conf
+// would read differently either: no spaces, quotes, backslashes, # or ;.
+function validFeedFallback(value) {
+  if (typeof value !== "string") {
+    throw new ValidationError("Choose off, direct or a socks5:// proxy.", 400);
+  }
+  const s = value.trim();
+  const lower = s.toLowerCase();
+  if (lower === "" || lower === "off") {
+    return "off";
+  }
+  if (lower === "direct") {
+    return "direct";
+  }
+  const bad = new ValidationError("Write the proxy as socks5://host:port or socks5://user:password@host:port, without spaces, # or ;.", 400);
+  if (/[\s#;"'\\]/.test(s)) {
+    throw bad;
+  }
+  let url;
+  try {
+    url = new URL(s);
+  } catch (error) {
+    throw bad;
+  }
+  if (!["socks5:", "socks5h:"].includes(url.protocol.toLowerCase()) || !url.hostname || !url.port ||
+      (url.pathname !== "" && url.pathname !== "/") || url.search || url.hash) {
+    throw bad;
+  }
+  return s;
+}
+
+// A fallback as the page shows it: never a proxy's password.
+function feedFallbackShown(value) {
+  if (value === "off" || value === "direct") {
+    return value;
+  }
+  try {
+    const url = new URL(value);
+    return `${url.protocol}//${url.host}`;
+  } catch (error) {
+    return "off";
+  }
 }
 
 // Lightning Fork's own defaults, which the Pricing setting starts from.
@@ -431,4 +526,4 @@ function instance() {
   return singleton;
 }
 
-module.exports = { createBridgeSwitch, instance, unavailableSentence, sha256ConfWriter, sha256ConfReader, pricingOf, validPricing };
+module.exports = { createBridgeSwitch, instance, unavailableSentence, sha256ConfWriter, sha256ConfReader, pricingOf, validPricing, feedFallbackOf, validFeedFallback, feedFallbackShown };

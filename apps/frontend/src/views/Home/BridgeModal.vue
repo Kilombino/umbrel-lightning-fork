@@ -714,6 +714,33 @@
             <small v-else-if="overview.platform === 'startos'" class="d-block text-muted mt-2">
               Set your fees with the Bridge action in StartOS.
             </small>
+
+            <!-- How the price is read when Tor cannot: Umbrel's switch -->
+            <div v-if="toggleNow && toggleNow.feedFallback" class="mt-3 pt-2 border-top-subtle">
+              <div class="kv">
+                <span>When Tor can't read the price</span>
+                <span class="text-right">
+                  {{ feedFallbackSummary(toggleNow.feedFallback) }}
+                  <b-button v-if="!feed.open" size="sm" variant="link" class="px-0 d-block ml-auto" @click="openFeedFallback">Change</b-button>
+                </span>
+              </div>
+              <div v-if="feed.open">
+                <small class="d-block text-muted mb-2">
+                  The bridge reads NonKYC's and CoinCodex's prices over Tor, and tries a new Tor circuit when a read fails. If they still refuse Tor, the bridge quotes nothing until they stop. You can let it read them another way instead, which shows them an address: this node's, or your proxy's.
+                </small>
+                <b-form-radio v-model="feed.choice" value="off" class="small mb-1" :disabled="feed.busy">Quote nothing (Tor only)</b-form-radio>
+                <b-form-radio v-model="feed.choice" value="direct" class="small mb-1" :disabled="feed.busy">Read directly (they see this node's IP address)</b-form-radio>
+                <b-form-radio v-model="feed.choice" value="proxy" class="small mb-2" :disabled="feed.busy">Through my SOCKS5 proxy (they see the proxy's address)</b-form-radio>
+                <div v-if="feed.choice === 'proxy'">
+                  <label class="small font-weight-bold mb-1" for="bridge-feed-proxy">Proxy</label>
+                  <b-form-input id="bridge-feed-proxy" v-model="feed.proxy" type="text" autocomplete="off" spellcheck="false" placeholder="socks5://192.168.1.20:1080" class="neu-input mb-1" :disabled="feed.busy"></b-form-input>
+                  <small class="d-block text-muted mb-2">socks5://host:port, or socks5://user:password@host:port: a VPN's SOCKS5 proxy on your network, for instance.</small>
+                </div>
+                <small class="d-block text-muted mb-2">Saving restarts Lightning Fork while the bridge is on.</small>
+                <b-button size="sm" variant="primary" class="mr-2" :disabled="feed.busy" @click="saveFeedFallback">{{ feed.busy ? "Saving…" : "Save" }}</b-button>
+                <b-button size="sm" variant="link" :disabled="feed.busy" @click="feed.open = false">Cancel</b-button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -919,6 +946,7 @@ import {
   feeRateInput,
   sha256BackupText,
   marketLine,
+  feedFallbackSummary,
   RECOMMENDED_PEER,
   RECOMMENDED_CHANNEL_SAT,
   CHANNEL_OVERHEAD_SAT
@@ -964,6 +992,14 @@ const emptyChannel = () => ({
   txid: ""
 });
 
+// The form for the fallback around Tor, closed.
+const emptyFeed = () => ({
+  open: false,
+  busy: false,
+  choice: "off",
+  proxy: ""
+});
+
 // The Pricing form, closed.
 const emptyPricing = () => ({
   open: false,
@@ -999,6 +1035,7 @@ export default {
       rateInput: "",
       savingRate: false,
       pricing: emptyPricing(),
+      feed: emptyFeed(),
       newLabel: "",
       issueAsking: false,
       issuing: false,
@@ -1401,6 +1438,39 @@ export default {
           ? `${pct(p.feeToSHA256 || p.fee)} paying SHA256 invoices, ${pct(p.feeToBLAKE2b || p.fee)} paying BLAKE2b invoices`
           : `${pct(p.fee)} fee`;
       return `${fees[0].toUpperCase()}${fees.slice(1)}`;
+    },
+    feedFallbackSummary,
+    openFeedFallback() {
+      // The proxy comes back without its password; sent back unchanged,
+      // the saved password is kept.
+      const v = this.toggleNow.feedFallback;
+      this.feed = {
+        ...emptyFeed(),
+        open: true,
+        choice: v === "direct" ? "direct" : /^socks5/i.test(v || "") ? "proxy" : "off",
+        proxy: /^socks5/i.test(v || "") ? v : ""
+      };
+    },
+    async saveFeedFallback() {
+      const value = this.feed.choice === "proxy" ? this.feed.proxy.trim() : this.feed.choice;
+      if (this.feed.choice === "proxy" && !value) {
+        this.error = "Enter the proxy, such as socks5://192.168.1.20:1080.";
+        return;
+      }
+      this.feed.busy = true;
+      this.error = "";
+      this.notice = "";
+      try {
+        const res = await API.post(bridgeUrl("/feed-fallback"), { feedFallback: value });
+        this.feed = emptyFeed();
+        this.load();
+        if (res.data.restarting) {
+          this.notice = "Lightning Fork is restarting with the new setting. This window catches up in a minute.";
+        }
+      } catch (error) {
+        this.error = getErrorMessage(error, "Could not save the setting. Please try again.");
+        this.feed.busy = false;
+      }
     },
     openPricing() {
       const p = this.toggleNow.pricing;

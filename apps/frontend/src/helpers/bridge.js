@@ -128,6 +128,31 @@ export function rateAge(overview) {
   };
 }
 
+// The hint Lightning Fork adds to a refusal when Tor alone could not read the
+// price (lnrpc/bridgerpc/feed_route.go torRefusalHint).
+const TOR_HINT = /\s*\(if NonKYC is refusing Tor, bridgerpc\.feedfallback[^)]*\)/;
+
+// What an operator can do when Tor could not reach NonKYC, where the setting
+// is on their platform.
+export function torFailedAdvice(platform) {
+  const where =
+    platform === "startos"
+      ? "When Tor Cannot Read the Price in StartOS's Bridge action"
+      : "When Tor can't read the price, below,";
+  return `Tor could not reach NonKYC. If NonKYC is refusing Tor, ${where} can let the bridge read the price directly or through your proxy instead. Either way NonKYC sees an address, yours or the proxy's.`;
+}
+
+// The fallback around Tor as the page summarises it.
+export function feedFallbackSummary(value) {
+  if (value === "direct") {
+    return "Read directly (NonKYC and CoinCodex see your IP address)";
+  }
+  if (typeof value === "string" && /^socks5h?:\/\//i.test(value)) {
+    return `Read through the proxy at ${value.replace(/^socks5h?:\/\//i, "")}`;
+  }
+  return "Quote nothing until Tor can read it again";
+}
+
 // The market rate's state in words, with how it should look: why nothing is
 // quoted, or when it was read, its cross-check and how far the market has just
 // moved (which widens the fee).
@@ -136,7 +161,13 @@ export function marketLine(overview) {
     return { text: "", variant: "muted" };
   }
   if (overview.marketRefusal) {
-    return { text: capitalise(overview.marketRefusal), variant: "danger" };
+    let text = capitalise(overview.marketRefusal);
+    if (overview.marketRoute === "tor_failed") {
+      // Lightning Fork's own hint names its lnd.conf setting: say where
+      // the setting is on this platform instead.
+      text = `${text.replace(TOR_HINT, "").trim()}. ${torFailedAdvice(overview.platform)}`;
+    }
+    return { text, variant: "danger" };
   }
   if (!(overview.rate > 0)) {
     return { text: "Reading the market", variant: "warning" };
@@ -148,6 +179,9 @@ export function marketLine(overview) {
   if (overview.rateCrossCheck > 0) {
     const gap = Math.abs(overview.rateCrossCheck / overview.rate - 1);
     parts.push(`its dollar market agrees within ${(gap * 100).toFixed(1)}%`);
+  }
+  if (overview.marketRoute === "fallback") {
+    parts.push("read around Tor, as you allowed, so NonKYC sees your address or your proxy's");
   }
   if (overview.rateVolatility >= 0.005) {
     parts.push(`it moved ${(overview.rateVolatility * 100).toFixed(1)}% in the last minutes, which is added to the fee`);

@@ -147,3 +147,18 @@ test("the Pricing setting writes the fees, and owns them (and the rate) once sav
   // Tuning the setting does not cover stays lnd.conf's.
   assert.match(written, /bridgerpc\.maxswapmsat=5000000/);
 });
+
+test("the fallback around Tor is written only when chosen, and once chosen here is the setting's", async () => {
+  assert.equal(config.bridgeConfig({ enabled: true }, "h:1")["bridgerpc.feedfallback"], undefined);
+  assert.equal(config.bridgeConfig({ enabled: true, feedFallback: "off" }, "h:1")["bridgerpc.feedfallback"], undefined);
+  assert.equal(config.bridgeConfig({ enabled: true, feedFallback: "direct" }, "h:1")["bridgerpc.feedfallback"], "direct");
+  // Off with a node to finish a payment through: still read the same way.
+  assert.equal(config.bridgeConfig({ enabled: false, sha256Node: "x", feedFallback: "socks5://10.0.0.2:1080" }, "h:1")["bridgerpc.feedfallback"], "socks5://10.0.0.2:1080");
+
+  // Set by hand in lnd.conf, it stands until the setting is saved here.
+  reset("bridgerpc.feedfallback=direct\n");
+  await config.writeLndConfig(DEFAULT_CONFIG, { enabled: true });
+  assert.match(conf(), /^bridgerpc\.feedfallback=direct$/m);
+  await config.writeLndConfig(DEFAULT_CONFIG, { enabled: true, feedFallback: "off" });
+  assert.doesNotMatch(conf(), /bridgerpc\.feedfallback/);
+});

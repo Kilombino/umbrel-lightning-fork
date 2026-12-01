@@ -354,3 +354,47 @@ test("pricing: saved while off, applied with a restart while on, and checked", a
   }
   await assert.rejects(harness({ platform: "startos" }).sw.setPricing({ fee: 0.015 }), /StartOS/);
 });
+
+test("the fallback around Tor: off unless chosen, checked as Lightning Fork checks it, the password never shown", async () => {
+  const { feedFallbackOf, validFeedFallback, feedFallbackShown } = require("../logic/bridgeSwitch.js");
+  assert.equal(feedFallbackOf(undefined), "off");
+  assert.equal(feedFallbackOf("garbage"), "off");
+  assert.equal(validFeedFallback(" Direct "), "direct");
+  assert.equal(validFeedFallback(""), "off");
+  assert.equal(validFeedFallback("socks5://me:pw@10.0.0.2:1080"), "socks5://me:pw@10.0.0.2:1080");
+  assert.equal(validFeedFallback("socks5h://vpn.lan:1080/"), "socks5h://vpn.lan:1080/");
+  assert.equal(feedFallbackShown("socks5://me:pw@10.0.0.2:1080"), "socks5://10.0.0.2:1080");
+  for (const bad of [null, 1, true, "yes", "http://h:1", "socks5://h", "socks5://:1080", "socks5://h:1/x", "socks5://h:1?a=b",
+    "socks5://me:p;w@h:1", "socks5://me:p#w@h:1", "socks5://h :1", "socks4://h:1"]) {
+    assert.throws(() => validFeedFallback(bad), (e) => e.statusCode === 400, String(bad));
+  }
+
+  await assert.rejects(harness().sw.setFeedFallback("direct"), /Turn the bridge on in this window first/);
+
+  const off = harness({ settings: { lnd: LND, bridge: { enabled: false } } });
+  assert.equal((await off.sw.info()).feedFallback, "off");
+  let res = await off.sw.setFeedFallback("socks5://me:pw@10.0.0.2:1080");
+  assert.equal(res.restarting, false);
+  assert.equal(off.state.settings.bridge.feedFallback, "socks5://me:pw@10.0.0.2:1080");
+  assert.equal((await off.sw.info()).feedFallback, "socks5://10.0.0.2:1080");
+  assert.equal(off.state.stops, 0);
+  // The proxy as the page shows it, sent back: the saved password is kept.
+  await off.sw.setFeedFallback("socks5://10.0.0.2:1080");
+  assert.equal(off.state.settings.bridge.feedFallback, "socks5://me:pw@10.0.0.2:1080");
+  await off.sw.setFeedFallback("socks5://other:pw2@10.0.0.2:1080");
+  assert.equal(off.state.settings.bridge.feedFallback, "socks5://other:pw2@10.0.0.2:1080");
+
+  const on = harness({ settings: { lnd: LND, bridge: { enabled: true, sha256Node: "paulscode-knots-sha256", pricing: { fee: 0.02 } } } });
+  res = await on.sw.setFeedFallback("direct");
+  assert.equal(res.restarting, true);
+  assert.equal(on.state.stops, 1);
+  assert.equal(on.state.settings.bridge.feedFallback, "direct");
+  assert.deepEqual(on.state.settings.bridge.pricing, { fee: 0.02 }, "the rest of the bridge's settings are kept");
+  res = await on.sw.setFeedFallback("direct");
+  assert.equal(res.restarting, false);
+  assert.equal(on.state.stops, 1);
+  await assert.rejects(on.sw.setFeedFallback("socks5://h"), (e) => e.statusCode === 400);
+  assert.equal(on.state.settings.bridge.feedFallback, "direct");
+
+  await assert.rejects(harness({ platform: "startos" }).sw.setFeedFallback("direct"), /StartOS/);
+});
