@@ -403,11 +403,11 @@ test("the fallback around Tor: off unless chosen, checked as Lightning Fork chec
 test("the fallback around Tor: the same pattern as Lightning Fork's, and lnd.conf's own line shown until saved here", async () => {
   const { validFeedFallback } = require("../logic/bridgeSwitch.js");
   for (const bad of ["socks5://vpn:p^ss@10.0.0.2:1080", "socks5://u:50%off@h:1", "socks5://h{:1", "socks5://u:p|w@h:1",
-    "socks5://:secret@h:1", "socks5://h:0", "socks5://h:99999", "socks5://h:1080:2", "socks5://h:1080#", "socks5://-h:1",
+    "socks5://:secret@h:1", "socks5://[::1]:1080", "socks5://[192.168.1.20]:1080", "socks5://h:0", "socks5://h:99999", "socks5://h:1080:2", "socks5://h:1080#", "socks5://-h:1",
     `socks5://${"u".repeat(256)}:p@h:1`]) {
     assert.throws(() => validFeedFallback(bad), (e) => e.statusCode === 400, bad);
   }
-  for (const ok of ["socks5://me%40home:p%5Ess%20w@h:1", "socks5://[::1]:1080", "socks5://me@h:1", `socks5://${"u".repeat(255)}:p@h:1`]) {
+  for (const ok of ["socks5://me%40home:p%5Ess%20w@h:1", "socks5://me@h:1", `socks5://${"u".repeat(255)}:p@h:1`]) {
     assert.equal(validFeedFallback(ok), ok);
   }
 
@@ -421,7 +421,16 @@ test("the fallback around Tor: the same pattern as Lightning Fork's, and lnd.con
   info = await own.sw.info();
   assert.equal(info.feedFallback, "socks5://10.0.0.2:1080");
   assert.equal(info.feedFallbackFromLndConf, true);
-  await own.sw.setFeedFallback("off");
+  // Saved here unchanged, as the page shows it: lnd.conf's user and
+  // password are kept, and nothing restarts.
+  let res = await own.sw.setFeedFallback("socks5://10.0.0.2:1080");
+  assert.equal(res.restarting, false);
+  assert.equal(own.state.stops, 0);
+  assert.equal(own.state.settings.bridge.feedFallback, "socks5://me:pw@10.0.0.2:1080");
+  info = await own.sw.info();
+  assert.equal(info.feedFallbackFromLndConf, false);
+  res = await own.sw.setFeedFallback("off");
+  assert.equal(res.restarting, true);
   info = await own.sw.info();
   assert.equal(info.feedFallback, "off");
   assert.equal(info.feedFallbackFromLndConf, false);

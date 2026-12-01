@@ -353,16 +353,20 @@ function createBridgeSwitch({
     const lnd = settings.lnd && Object.keys(settings.lnd).length > 0 ? settings.lnd : defaultLnd;
     const before = settings.bridge || {};
     // The page shows a proxy without its password: the same proxy sent
-    // back keeps the one saved.
-    const saved = feedFallbackOf(before.feedFallback);
+    // back keeps the one saved, here or, until saved here, in lnd.conf.
+    const fromLndConf = typeof before.feedFallback !== "string";
+    const own = fromLndConf ? await readLndConfKey("bridgerpc.feedfallback").catch(() => undefined) : undefined;
+    const saved = feedFallbackOf(fromLndConf ? (typeof own === "string" ? own : undefined) : before.feedFallback);
     if (next !== saved && next === feedFallbackShown(saved)) {
       next = saved;
     }
-    if (typeof before.feedFallback === "string" && saved === next) {
+    if (!fromLndConf && saved === next) {
       return { feedFallback: next, restarting: false };
     }
     const bridge = { ...before, feedFallback: next };
-    if (before.enabled !== true) {
+    // Taken over from lnd.conf unchanged: what runs stays the same, so
+    // nothing to restart for.
+    if (before.enabled !== true || (fromLndConf && saved === next)) {
       await writeLndConfig(lnd, bridge);
       return { feedFallback: next, restarting: false };
     }
@@ -385,7 +389,7 @@ function feedFallbackOf(saved) {
 // The only form of proxy Lightning Fork takes (lnrpc/bridgerpc/feed_route.go
 // feedProxyPattern), the same pattern: one it refuses keeps it from starting.
 // Characters in the user and password other than these are written %XX.
-const PROXY_PATTERN = /^socks5h?:\/\/(?:((?:[A-Za-z0-9\-._~!$&()*+,=]|%[0-9A-Fa-f]{2})+)(?::((?:[A-Za-z0-9\-._~!$&()*+,=]|%[0-9A-Fa-f]{2})*))?@)?([A-Za-z0-9](?:[A-Za-z0-9\-.]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\]):([0-9]{1,5})\/?$/i;
+const PROXY_PATTERN = /^socks5h?:\/\/(?:((?:[A-Za-z0-9\-._~!$&()*+,=]|%[0-9A-Fa-f]{2})+)(?::((?:[A-Za-z0-9\-._~!$&()*+,=]|%[0-9A-Fa-f]{2})*))?@)?([A-Za-z0-9](?:[A-Za-z0-9\-.]*[A-Za-z0-9])?):([0-9]{1,5})\/?$/i;
 
 // The length of a user or password once its %XX are read, in bytes.
 const decodedLength = (s) => s.length - 2 * (s.split("%").length - 1);
