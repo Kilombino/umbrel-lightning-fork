@@ -7,7 +7,7 @@
     "serve": "vue-cli-service serve",
     "build": "vue-cli-service build --mode production",
     "lint": "vue-cli-service lint",
-    "test": "node --test test/"
+    "test": "node --test test/*.mjs"
   },
   "keywords": [],
   "author": "",

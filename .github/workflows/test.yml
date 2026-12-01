@@ -28,12 +28,12 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Backend tests
         working-directory: apps/backend
-        run: node --test test/
+        run: npm test
       # The frontend's helpers (wording and arithmetic) load without the
       # Vue build.
       - name: Frontend helper tests
         working-directory: apps/frontend
-        run: node --test test/
+        run: npm test
       # Text from peers and services reaches the page (a peer's reason for
       # stopping a resize, invoice descriptions): never as HTML.
       - name: No v-html
