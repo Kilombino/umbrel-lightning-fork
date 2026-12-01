@@ -181,7 +181,7 @@ test("a peer with no alias is named by its public key, not left loading", async 
 });
 
 test("Tor unable to read the price: where to allow another way, on each platform", () => {
-  const refusal = "quoting nothing without a current market rate: the market could not be read: NonKYC's BTCB2_BTC market: over Tor: HTTP 403; over Tor on a new circuit: HTTP 403 (if NonKYC is refusing Tor, bridgerpc.feedfallback can read it another way, which shows NonKYC this node's IP address or a proxy's)";
+  const refusal = "quoting nothing without a current market rate: the market could not be read: NonKYC's XBT_BTC market: over Tor: HTTP 403; over Tor on a new circuit: HTTP 403 (if NonKYC is refusing Tor, bridgerpc.feedfallback can read it another way, which shows NonKYC this node's IP address or a proxy's)";
   const umbrel = bridge.marketLine({ marketRefusal: refusal, marketRoute: "tor_failed", platform: "umbrel" });
   assert.equal(umbrel.variant, "danger");
   assert.doesNotMatch(umbrel.text, /bridgerpc\.feedfallback/);

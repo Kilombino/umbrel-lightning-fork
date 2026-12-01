@@ -8,7 +8,7 @@ const path = require("path");
 
 const price = require("../logic/price.js");
 
-const market = require(path.join(__dirname, "fixtures", "nonkyc-btcb2-usdt-market.json"));
+const market = require(path.join(__dirname, "fixtures", "nonkyc-xbt-usdt-market.json"));
 const coin = require(path.join(__dirname, "fixtures", "coincodex-btcb21.json"));
 const rates = require(path.join(__dirname, "fixtures", "coingecko-exchange-rates.json"));
 
@@ -36,11 +36,20 @@ test("zero, garbage and missing prices are not prices", () => {
   assert.equal(price.validPrice("173.5"), 173.5);
 });
 
+test("the market is refused unless NonKYC names it Bitcoin Blake2B", () => {
+  assert.match(price.NONKYC_MARKET_URL, /\/getbysymbol\/XBT_USDT$/);
+  assert.equal(price.nonKYCPrice({ ...market, primaryName: "bitcoin blake2b" }), price.nonKYCPrice(market));
+  // The XBT ticker given to another coin, or an answer without a name.
+  assert.equal(price.nonKYCPrice({ ...market, primaryName: "Bitcoin" }), null);
+  assert.equal(price.nonKYCPrice({ ...market, primaryName: undefined }), null);
+});
+
 test("another market, a paused one, or one without a last trade yields no price", () => {
   assert.equal(price.nonKYCPrice({}), null);
   assert.equal(price.nonKYCPrice(null), null);
   assert.equal(price.nonKYCPrice([]), null);
-  assert.equal(price.nonKYCPrice({ ...market, symbol: "BTCB2/BTC" }), null);
+  assert.equal(price.nonKYCPrice({ ...market, symbol: "XBT/BTC" }), null);
+  assert.equal(price.nonKYCPrice({ ...market, symbol: "BTCB2/USDT" }), null);
   assert.equal(price.nonKYCPrice({ ...market, isActive: false }), null);
   assert.equal(price.nonKYCPrice({ ...market, isPaused: true }), null);
   assert.equal(price.nonKYCPrice({ ...market, lastPrice: "0" }), null);

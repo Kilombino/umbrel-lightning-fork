@@ -264,7 +264,7 @@ function referenceFeed({ rate = REFERENCE, bid, ask, down = false, candles = [] 
       // NonKYC's market and its five-minute bars (times in milliseconds);
       // CoinCodex and BTC/USD not answering, which leaves NonKYC alone.
       if (url.includes("getbysymbol")) {
-        return { symbol: "BTCB2/BTC", isActive: true, isPaused: false, lastPrice: rate, bestBid: bid, bestAsk: ask };
+        return { symbol: "XBT/BTC", primaryName: "Bitcoin Blake2B", isActive: true, isPaused: false, lastPrice: rate, bestBid: bid, bestAsk: ask };
       }
       if (url.includes("candles")) {
         return { bars: candles.map((c) => ({ ...c, time: c.time * 1000 })) };

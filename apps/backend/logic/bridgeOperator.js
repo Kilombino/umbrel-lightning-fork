@@ -191,7 +191,7 @@ function normaliseStatus(s) {
     // the market "neoxa"; a Lightning Fork too old to say had only the
     // operator's own.
     rateSource: s.rate_source === "neoxa" ? "market" : s.rate_source || "fixed",
-    // Following the market: the cross-check's reading (NonKYC's BTCB2_USDT
+    // Following the market: the cross-check's reading (NonKYC's USDT market
     // over BTC/USD) and how far the market moved in the last minutes.
     rateCrossCheck: Number(s.rate_cross_check) || 0,
     rateVolatility: Number(s.rate_volatility) || 0,

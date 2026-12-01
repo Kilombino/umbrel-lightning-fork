@@ -238,7 +238,7 @@ only if, decoded by the node:
    rate by more than the premium the user allows (5% unless changed,
    0.5%–25%) plus the market's own range over the last hour (at most 10%),
    half the venue's bid/ask spread (at most 2%) and what the quote's spread
-   is above 1.5% (at most 5%); the rate is NonKYC's BTCB2_BTC market (the
+   is above 1.5% (at most 5%); the rate is NonKYC's XBT_BTC market (the
    middle of its last trade, best bid and best ask, while the market is
    trading), refused when more than 10% from CoinCodex's price over BTC/USD,
    fetched over Tor when the node has a Tor proxy, and **without it nothing
