@@ -1,8 +1,9 @@
 // The fiat estimate.
 //
-// BTCB2 trades on NonKYC, and its dollar market there is BTCB2_USDT, so that
-// pair's last trade is the dollar price; USDT is treated as a dollar. It is
-// not BTCB2_BTC times an outside BTC price, the obvious construction: a thin
+// BTCB2 trades on NonKYC, under the ticker XBT there since 2026-12-01, and its
+// dollar market there is XBT_USDT, so that pair's last trade is the dollar
+// price; USDT is treated as a dollar. It is not XBT_BTC times an outside BTC
+// price, the obvious construction: a thin
 // BTC market can drift a few percent from the wider market, and multiplying
 // by an outside price counts that gap twice. When NonKYC cannot be read, or
 // has paused that market, CoinCodex's price for the coin (BTCB21 there, shown
@@ -17,8 +18,12 @@
 // as "worth nothing" rather than "unknown", so it is treated as absent. The
 // feeds are cached so a page that polls does not turn into a request per
 // second.
-const NONKYC_MARKET_URL = "https://api.nonkyc.io/api/v2/market/getbysymbol/BTCB2_USDT";
-const NONKYC_SYMBOL = "BTCB2/USDT";
+// NonKYC renamed the ticker from BTCB2 to XBT. The old symbol is not asked
+// for, as it may be given to another coin, and the market's name is checked
+// so that a ticker reused for another coin is not read as this one.
+const NONKYC_MARKET_URL = "https://api.nonkyc.io/api/v2/market/getbysymbol/XBT_USDT";
+const NONKYC_SYMBOL = "XBT/USDT";
+const NONKYC_NAME = "bitcoin blake2b";
 // CoinCodex's own "BTCB2" is another coin: this one is BTCB21, and the
 // answer's slug is checked too.
 const COINCODEX_URL = "https://coincodex.com/api/coincodex/get_coin/BTCB21";
@@ -46,10 +51,14 @@ function validPrice(lastPrice) {
   return price;
 }
 
-// BTCB2 in dollars out of NonKYC's BTCB2_USDT market, or null if it is not
-// this market, is not trading, or carries no usable last trade.
+// BTCB2 in dollars out of NonKYC's XBT_USDT market, or null if it is not
+// this market, names another coin, is not trading, or carries no usable last
+// trade.
 function nonKYCPrice(market) {
   if (!market || typeof market !== "object" || market.symbol !== NONKYC_SYMBOL) {
+    return null;
+  }
+  if (typeof market.primaryName !== "string" || market.primaryName.toLowerCase() !== NONKYC_NAME) {
     return null;
   }
   if (market.isActive !== true || market.isPaused === true || market.pauseBuys === true || market.pauseSells === true) {

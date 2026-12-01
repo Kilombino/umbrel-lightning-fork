@@ -71,8 +71,8 @@ What differs from upstream:
   POSTs to the API must be JSON, and the page refuses to be framed.
 - Fiat amounts priced for this chain. Upstream asked mempool.space for the
   BTC price, which is the SHA256d coin's. This asks NonKYC, where BTCB2
-  trades (its BTCB2/USDT market), or CoinCodex when NonKYC cannot be read,
-  and converts dollars to other currencies with the ratio of two of
+  trades under the ticker XBT (its XBT/USDT market), or CoinCodex when
+  NonKYC cannot be read, and converts dollars to other currencies with the ratio of two of
   Coingecko's fiat quotes. While neither NonKYC nor CoinCodex can be read the
   hints show the amount in the other unit (sats or BTC) instead; while
   Coingecko is unreachable only USD is offered. The feeds are cached in the

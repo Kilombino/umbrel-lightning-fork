@@ -1,7 +1,7 @@
 // The market's rate between BTCB2 and bitcoin, against which a service's
 // price for paying a Bitcoin invoice is checked before anything is paid.
 //
-// The rate is NonKYC's BTCB2_BTC market (see tickerRate), in BTC (SHA256) per
+// The rate is NonKYC's XBT_BTC market (see tickerRate), in BTC (SHA256) per
 // BTCB2: the market a bridge prices from since the Neoxa exchange was breached
 // and closed. CoinCodex's price for the coin, over BTC/USD, bounds it from
 // outside the exchange: a NonKYC answer more than OUTSIDE_GAP from it is not
@@ -29,8 +29,13 @@
 // Without a usable rate nothing is paid: the check is never skipped.
 const { ValidationError } = require("../models/errors.js");
 
-const PAIR = "BTCB2_BTC";
-const SYMBOL = "BTCB2/BTC";
+// NonKYC lists BTCB2 under the ticker XBT since 2026-12-01. The old BTCB2
+// symbol is not asked for, as it may be given to another coin, and the
+// market's name is checked so that a ticker reused for another coin is not
+// read as this one.
+const PAIR = "XBT_BTC";
+const SYMBOL = "XBT/BTC";
+const NAME = "bitcoin blake2b";
 const TICKER_URL = `https://api.nonkyc.io/api/v2/market/getbysymbol/${PAIR}`;
 // The last hour of NonKYC's market in five-minute bars, to `to` (seconds).
 function candlesUrl(to) {
@@ -72,14 +77,18 @@ function positive(value) {
 }
 
 // The market's rate, or null for anything but a well-formed answer for this
-// pair from a market that is trading: the middle one of the last trade, the
-// best bid and the best ask. On a market this thin one trade, made by anyone
-// and at any price the book allows, would otherwise be the rate a service's
+// pair and this coin (by the market's name) from a market that is trading:
+// the middle one of the last trade, the best bid and the best ask. On a
+// market this thin one trade, made by anyone and at any price the book
+// allows, would otherwise be the rate a service's
 // price is judged by; while orders stand on both sides it moves nothing.
 // Without a usable book, the last trade alone. NonKYC sends its numbers as
 // strings.
 function tickerRate(data) {
   if (!data || typeof data !== "object" || data.symbol !== SYMBOL) {
+    return null;
+  }
+  if (typeof data.primaryName !== "string" || data.primaryName.toLowerCase() !== NAME) {
     return null;
   }
   if (data.isActive !== true || data.isPaused === true || data.pauseBuys === true || data.pauseSells === true) {

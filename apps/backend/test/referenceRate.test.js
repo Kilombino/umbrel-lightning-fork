@@ -5,8 +5,8 @@ const assert = require("node:assert/strict");
 const path = require("path");
 const ref = require("../logic/referenceRate.js");
 
-const ticker = require(path.join(__dirname, "fixtures", "nonkyc-btcb2-btc-market.json"));
-const candles = require(path.join(__dirname, "fixtures", "nonkyc-btcb2-btc-candles.json"));
+const ticker = require(path.join(__dirname, "fixtures", "nonkyc-xbt-btc-market.json"));
+const candles = require(path.join(__dirname, "fixtures", "nonkyc-xbt-btc-candles.json"));
 const coinCodex = require(path.join(__dirname, "fixtures", "coincodex-btcb21.json"));
 const coinGecko = require(path.join(__dirname, "fixtures", "coingecko-exchange-rates.json"));
 const mempool = require(path.join(__dirname, "fixtures", "mempool-prices.json"));
@@ -23,7 +23,7 @@ test("the live market yields the middle of its last trade, bid and ask", () => {
 
 test("a market that is not a good answer for the pair, or not trading, yields nothing", () => {
   assert.equal(ref.tickerRate(null), null);
-  assert.equal(ref.tickerRate({ ...ticker, symbol: "BTCB2/USDT" }), null);
+  assert.equal(ref.tickerRate({ ...ticker, symbol: "XBT/USDT" }), null);
   assert.equal(ref.tickerRate({ ...ticker, isActive: false }), null);
   assert.equal(ref.tickerRate({ ...ticker, isPaused: true }), null);
   assert.equal(ref.tickerRate({ ...ticker, pauseBuys: true }), null);
@@ -45,7 +45,7 @@ test("the live candles give the last hour's range, capped", () => {
   assert.ok(Math.abs(ref.volatilityOf(calm, 0.005, 1000) - 0.04) < 1e-12, "a bad candle is left out");
   assert.equal(ref.volatilityOf({ noData: true }, 0.005, 1000), 0);
   // The URL asks for the hour to now.
-  assert.match(ref.candlesUrl(5000), /symbol=BTCB2_BTC&resolution=5&from=1400&to=5000&/);
+  assert.match(ref.candlesUrl(5000), /symbol=XBT_BTC&resolution=5&from=1400&to=5000&/);
 });
 
 test("the minimum rate widens with the premium and the market's movement", () => {
@@ -89,12 +89,27 @@ test("the rate is cached; with NonKYC down there is none, and that is an error",
     log: () => {},
   });
   assert.equal((await noCandles.get()).volatility, 0);
-  const garbage = ref.createReferenceRate({ fetchJson: async () => ({ symbol: "BTCB2/BTC" }), log: () => {} });
+  const garbage = ref.createReferenceRate({ fetchJson: async () => ({ symbol: "XBT/BTC", primaryName: "Bitcoin Blake2B" }), log: () => {} });
   await assert.rejects(() => garbage.get(), /not available/);
 });
 
+test("the market is refused unless NonKYC names it Bitcoin Blake2B", async () => {
+  assert.match(ref.TICKER_URL, /\/getbysymbol\/XBT_BTC$/);
+  assert.ok(ref.tickerRate({ ...ticker, primaryName: "BITCOIN BLAKE2B" }) > 0, "the name is compared without case");
+  // The XBT ticker given to another coin, or an answer without a name.
+  assert.equal(ref.tickerRate({ ...ticker, primaryName: "Bitcoin" }), null);
+  assert.equal(ref.tickerRate({ ...ticker, primaryName: "Bitcoin Blake2B Classic" }), null);
+  assert.equal(ref.tickerRate({ ...ticker, primaryName: undefined }), null);
+  assert.equal(ref.tickerRate({ ...ticker, primaryName: 42 }), null);
+  const other = ref.createReferenceRate({
+    fetchJson: async (url) => (url === ref.TICKER_URL ? { ...ticker, primaryName: "Other Coin" } : null),
+    log: () => {},
+  });
+  await assert.rejects(() => other.get(), /not available/);
+});
+
 test("one trade far from the book does not move the rate", () => {
-  const book = (lastPrice, bestBid, bestAsk) => ({ symbol: "BTCB2/BTC", isActive: true, isPaused: false, lastPrice: String(lastPrice), bestBid: String(bestBid), bestAsk: String(bestAsk) });
+  const book = (lastPrice, bestBid, bestAsk) => ({ symbol: "XBT/BTC", primaryName: "Bitcoin Blake2B", isActive: true, isPaused: false, lastPrice: String(lastPrice), bestBid: String(bestBid), bestAsk: String(bestAsk) });
   // A trade 30% under a book of 0.00488..0.0049: the bid is the rate.
   assert.equal(ref.tickerRate(book(0.0034, 0.00488, 0.0049)), 0.00488);
   assert.equal(ref.tickerRate(book(0.009, 0.00488, 0.0049)), 0.0049);
@@ -118,14 +133,14 @@ test("CoinCodex's live answer and both BTC/USD sources are read", () => {
   assert.ok(ref.withinOutsideBound(ref.tickerRate(ticker), ref.coinCodexUsd(coinCodex), ref.usdOf(coinGecko)));
 });
 
-// A fake market: NonKYC's BTCB2_BTC at `rate`, CoinCodex at `cc` dollars, and
+// A fake market: NonKYC's XBT_BTC at `rate`, CoinCodex at `cc` dollars, and
 // BTC/USD from whichever sources are up.
 function venues({ rate = 0.006, cc = 0.006 * 85000, coinGeckoUsd = 85000, mempoolUsd = null } = {}) {
   const asked = {};
   const fetchJson = async (url) => {
     asked[url] = (asked[url] || 0) + 1;
     if (url === ref.TICKER_URL) {
-      return { symbol: "BTCB2/BTC", isActive: true, isPaused: false, lastPrice: String(rate), bestBid: "", bestAsk: "" };
+      return { symbol: "XBT/BTC", primaryName: "Bitcoin Blake2B", isActive: true, isPaused: false, lastPrice: String(rate), bestBid: "", bestAsk: "" };
     }
     if (url === ref.COINCODEX_URL && cc) {
       return { symbol: "BTCB21", slug: "bitcoin-blake2b", last_price_usd: cc };
@@ -186,7 +201,7 @@ test("half the spread of the market, capped", async () => {
 
   const book = async (url) => {
     if (url === ref.TICKER_URL) {
-      return { symbol: "BTCB2/BTC", isActive: true, isPaused: false, lastPrice: "0.006", bestBid: "0.00597", bestAsk: "0.00603" };
+      return { symbol: "XBT/BTC", primaryName: "Bitcoin Blake2B", isActive: true, isPaused: false, lastPrice: "0.006", bestBid: "0.00597", bestAsk: "0.00603" };
     }
     throw new Error("down");
   };
