@@ -32,7 +32,7 @@ function fakeNodes(list, byHost) {
 
 const LND = { alias: "mine", "tlsautorefresh": true };
 
-function harness({ platform = "umbrel", nodes = fakeNodes(COMPANION, { "10.21.21.64": { hash: SHA } }), settings = { lnd: LND }, stop = async () => {}, unfinished = async () => 0, lf } = {}) {
+function harness({ platform = "umbrel", nodes = fakeNodes(COMPANION, { "10.21.21.64": { hash: SHA } }), settings = { lnd: LND }, stop = async () => {}, unfinished = async () => 0, lf, lndConf = {} } = {}) {
   const state = { settings: JSON.parse(JSON.stringify(settings)), writes: [], stops: 0 };
   // Lightning Fork applies what was written at each restart, unless told.
   state.applied = !!(state.settings.bridge && state.settings.bridge.enabled);
@@ -57,6 +57,7 @@ function harness({ platform = "umbrel", nodes = fakeNodes(COMPANION, { "10.21.21
     },
     unfinished,
     lfEnabled: lf || (async () => state.applied),
+    readLndConfKey: async (key) => lndConf[key],
     now: () => Date.parse("2026-10-04T10:00:00Z"),
   });
   return { sw, state };
@@ -353,4 +354,84 @@ test("pricing: saved while off, applied with a restart while on, and checked", a
     assert.throws(() => validPricing(bad), /fee/);
   }
   await assert.rejects(harness({ platform: "startos" }).sw.setPricing({ fee: 0.015 }), /StartOS/);
+});
+
+test("the fallback around Tor: off unless chosen, checked as Lightning Fork checks it, the password never shown", async () => {
+  const { feedFallbackOf, validFeedFallback, feedFallbackShown } = require("../logic/bridgeSwitch.js");
+  assert.equal(feedFallbackOf(undefined), "off");
+  assert.equal(feedFallbackOf("garbage"), "off");
+  assert.equal(validFeedFallback(" Direct "), "direct");
+  assert.equal(validFeedFallback(""), "off");
+  assert.equal(validFeedFallback("socks5://me:pw@10.0.0.2:1080"), "socks5://me:pw@10.0.0.2:1080");
+  assert.equal(validFeedFallback("socks5h://vpn.lan:1080/"), "socks5h://vpn.lan:1080/");
+  assert.equal(feedFallbackShown("socks5://me:pw@10.0.0.2:1080"), "socks5://10.0.0.2:1080");
+  for (const bad of [null, 1, true, "yes", "http://h:1", "socks5://h", "socks5://:1080", "socks5://h:1/x", "socks5://h:1?a=b",
+    "socks5://me:p;w@h:1", "socks5://me:p#w@h:1", "socks5://h :1", "socks4://h:1"]) {
+    assert.throws(() => validFeedFallback(bad), (e) => e.statusCode === 400, String(bad));
+  }
+
+  await assert.rejects(harness().sw.setFeedFallback("direct"), /Turn the bridge on in this window first/);
+
+  const off = harness({ settings: { lnd: LND, bridge: { enabled: false } } });
+  assert.equal((await off.sw.info()).feedFallback, "off");
+  let res = await off.sw.setFeedFallback("socks5://me:pw@10.0.0.2:1080");
+  assert.equal(res.restarting, false);
+  assert.equal(off.state.settings.bridge.feedFallback, "socks5://me:pw@10.0.0.2:1080");
+  assert.equal((await off.sw.info()).feedFallback, "socks5://10.0.0.2:1080");
+  assert.equal(off.state.stops, 0);
+  // The proxy as the page shows it, sent back: the saved password is kept.
+  await off.sw.setFeedFallback("socks5://10.0.0.2:1080");
+  assert.equal(off.state.settings.bridge.feedFallback, "socks5://me:pw@10.0.0.2:1080");
+  await off.sw.setFeedFallback("socks5://other:pw2@10.0.0.2:1080");
+  assert.equal(off.state.settings.bridge.feedFallback, "socks5://other:pw2@10.0.0.2:1080");
+
+  const on = harness({ settings: { lnd: LND, bridge: { enabled: true, sha256Node: "paulscode-knots-sha256", pricing: { fee: 0.02 } } } });
+  res = await on.sw.setFeedFallback("direct");
+  assert.equal(res.restarting, true);
+  assert.equal(on.state.stops, 1);
+  assert.equal(on.state.settings.bridge.feedFallback, "direct");
+  assert.deepEqual(on.state.settings.bridge.pricing, { fee: 0.02 }, "the rest of the bridge's settings are kept");
+  res = await on.sw.setFeedFallback("direct");
+  assert.equal(res.restarting, false);
+  assert.equal(on.state.stops, 1);
+  await assert.rejects(on.sw.setFeedFallback("socks5://h"), (e) => e.statusCode === 400);
+  assert.equal(on.state.settings.bridge.feedFallback, "direct");
+
+  await assert.rejects(harness({ platform: "startos" }).sw.setFeedFallback("direct"), /StartOS/);
+});
+
+test("the fallback around Tor: the same pattern as Lightning Fork's, and lnd.conf's own line shown until saved here", async () => {
+  const { validFeedFallback } = require("../logic/bridgeSwitch.js");
+  for (const bad of ["socks5://vpn:p^ss@10.0.0.2:1080", "socks5://u:50%off@h:1", "socks5://h{:1", "socks5://u:p|w@h:1",
+    "socks5://:secret@h:1", "socks5://[::1]:1080", "socks5://[192.168.1.20]:1080", "socks5://h:0", "socks5://h:99999", "socks5://h:1080:2", "socks5://h:1080#", "socks5://-h:1",
+    `socks5://${"u".repeat(256)}:p@h:1`]) {
+    assert.throws(() => validFeedFallback(bad), (e) => e.statusCode === 400, bad);
+  }
+  for (const ok of ["socks5://me%40home:p%5Ess%20w@h:1", "socks5://me@h:1", `socks5://${"u".repeat(255)}:p@h:1`]) {
+    assert.equal(validFeedFallback(ok), ok);
+  }
+
+  const h = harness({ settings: { lnd: LND, bridge: { enabled: true, sha256Node: "paulscode-knots-sha256" } } });
+  let info = await h.sw.info();
+  assert.equal(info.feedFallback, "off");
+  assert.equal(info.feedFallbackFromLndConf, false);
+
+  // Set by hand in lnd.conf: shown as what runs, until saved here.
+  const own = harness({ settings: { lnd: LND, bridge: { enabled: true, sha256Node: "paulscode-knots-sha256" } }, lndConf: { "bridgerpc.feedfallback": "socks5://me:pw@10.0.0.2:1080" } });
+  info = await own.sw.info();
+  assert.equal(info.feedFallback, "socks5://10.0.0.2:1080");
+  assert.equal(info.feedFallbackFromLndConf, true);
+  // Saved here unchanged, as the page shows it: lnd.conf's user and
+  // password are kept, and nothing restarts.
+  let res = await own.sw.setFeedFallback("socks5://10.0.0.2:1080");
+  assert.equal(res.restarting, false);
+  assert.equal(own.state.stops, 0);
+  assert.equal(own.state.settings.bridge.feedFallback, "socks5://me:pw@10.0.0.2:1080");
+  info = await own.sw.info();
+  assert.equal(info.feedFallbackFromLndConf, false);
+  res = await own.sw.setFeedFallback("off");
+  assert.equal(res.restarting, true);
+  info = await own.sw.info();
+  assert.equal(info.feedFallback, "off");
+  assert.equal(info.feedFallbackFromLndConf, false);
 });

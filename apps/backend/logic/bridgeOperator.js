@@ -195,6 +195,10 @@ function normaliseStatus(s) {
     // over BTC/USD) and how far the market moved in the last minutes.
     rateCrossCheck: Number(s.rate_cross_check) || 0,
     rateVolatility: Number(s.rate_volatility) || 0,
+    // How NonKYC's price was last read: "tor", "direct" (lnd not on Tor),
+    // "fallback" (around Tor, as bridgerpc.feedfallback allows),
+    // "tor_failed" or "all_failed"; "" from a Lightning Fork too old to say.
+    marketRoute: s.market_route || "",
     // Each direction's fee before the market and the position widen it;
     // null from a Lightning Fork too old to say.
     feeToSHA256: Number(s.fee_to_sha256) || null,
