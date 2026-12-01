@@ -50,6 +50,7 @@ function createBridgeSwitch({
   stopDaemon,
   unfinished = async () => null,   // payments not finished, or null if unknown
   lfEnabled = async () => null,    // whether Lightning Fork's bridge is on, or null
+  readLndConfKey = async () => undefined, // a key's value in the operator's own lnd.conf
   now = () => Date.now(),
 }) {
   const umbrel = platform !== "startos";
@@ -124,6 +125,17 @@ function createBridgeSwitch({
     return { text: `${seen.name}: ${seen.detail}.`, blocks: false };
   }
 
+  async function shownFeedFallback(bridge) {
+    if (typeof bridge.feedFallback === "string") {
+      return { feedFallback: feedFallbackShown(feedFallbackOf(bridge.feedFallback)), feedFallbackFromLndConf: false };
+    }
+    const own = await readLndConfKey("bridgerpc.feedfallback").catch(() => undefined);
+    return {
+      feedFallback: feedFallbackShown(feedFallbackOf(typeof own === "string" ? own : undefined)),
+      feedFallbackFromLndConf: typeof own === "string",
+    };
+  }
+
   async function info() {
     if (!umbrel) {
       return null;
@@ -145,8 +157,10 @@ function createBridgeSwitch({
       unavailable: chosen ? "" : unavailableSentence(list),
       backend: chosen ? chosen.name : "",
       pricing: pricingOf(bridge.pricing),
-      // "off", "direct", or the proxy without its credentials.
-      feedFallback: feedFallbackShown(feedFallbackOf(bridge.feedFallback)),
+      // "off", "direct", or the proxy without its credentials. Until it
+      // is saved here, what the operator's own lnd.conf says, which is
+      // what runs (feedFallbackFromLndConf).
+      ...(await shownFeedFallback(bridge)),
     };
   }
 
@@ -368,11 +382,16 @@ function feedFallbackOf(saved) {
   }
 }
 
-// What the form sent, checked as Lightning Fork checks it
-// (lnrpc/bridgerpc/feed_route.go parseFeedFallback), since it refuses to
-// start the bridge with one it cannot read: off, direct, or
-// socks5://[user:password@]host:port with nothing after. Nothing lnd.conf
-// would read differently either: no spaces, quotes, backslashes, # or ;.
+// The only form of proxy Lightning Fork takes (lnrpc/bridgerpc/feed_route.go
+// feedProxyPattern), the same pattern: one it refuses keeps it from starting.
+// Characters in the user and password other than these are written %XX.
+const PROXY_PATTERN = /^socks5h?:\/\/(?:((?:[A-Za-z0-9\-._~!$&()*+,=]|%[0-9A-Fa-f]{2})+)(?::((?:[A-Za-z0-9\-._~!$&()*+,=]|%[0-9A-Fa-f]{2})*))?@)?([A-Za-z0-9](?:[A-Za-z0-9\-.]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\]):([0-9]{1,5})\/?$/i;
+
+// The length of a user or password once its %XX are read, in bytes.
+const decodedLength = (s) => s.length - 2 * (s.split("%").length - 1);
+
+// What the form sent, checked as Lightning Fork checks it: off, direct, or
+// socks5://[user[:password]@]host:port.
 function validFeedFallback(value) {
   if (typeof value !== "string") {
     throw new ValidationError("Choose off, direct or a socks5:// proxy.", 400);
@@ -385,19 +404,10 @@ function validFeedFallback(value) {
   if (lower === "direct") {
     return "direct";
   }
-  const bad = new ValidationError("Write the proxy as socks5://host:port or socks5://user:password@host:port, without spaces, # or ;.", 400);
-  if (/[\s#;"'\\]/.test(s)) {
-    throw bad;
-  }
-  let url;
-  try {
-    url = new URL(s);
-  } catch (error) {
-    throw bad;
-  }
-  if (!["socks5:", "socks5h:"].includes(url.protocol.toLowerCase()) || !url.hostname || !url.port ||
-      (url.pathname !== "" && url.pathname !== "/") || url.search || url.hash) {
-    throw bad;
+  const m = PROXY_PATTERN.exec(s);
+  const port = m ? Number(m[4]) : 0;
+  if (!m || port < 1 || port > 65535 || decodedLength(m[1] || "") > 255 || decodedLength(m[2] || "") > 255) {
+    throw new ValidationError("Write the proxy as socks5://host:port or socks5://user:password@host:port. In the user and password, write characters other than letters, digits and - . _ ~ ! $ & ( ) * + , = as %XX (a space is %20).", 400);
   }
   return s;
 }
@@ -407,12 +417,8 @@ function feedFallbackShown(value) {
   if (value === "off" || value === "direct") {
     return value;
   }
-  try {
-    const url = new URL(value);
-    return `${url.protocol}//${url.host}`;
-  } catch (error) {
-    return "off";
-  }
+  const m = PROXY_PATTERN.exec(value);
+  return m ? `${value.slice(0, value.indexOf("://")).toLowerCase()}://${m[3]}:${m[4]}` : "off";
 }
 
 // Lightning Fork's own defaults, which the Pricing setting starts from.
@@ -515,6 +521,13 @@ function instance() {
     defaultLnd: require("../utils/defaultConfig.js"),
     stopDaemon: lightning.stopDaemon,
     unfinished: () => require("./bridgeOperator.js").instance().unfinished(),
+    readLndConfKey: async (key) => {
+      if (!(await diskService.fileExists(constants.LND_CONF_FILEPATH))) {
+        return undefined;
+      }
+      const parsed = require("../utils/lnd-config.js").parse(await diskService.readUtf8File(constants.LND_CONF_FILEPATH));
+      return parsed[key];
+    },
     lfEnabled: async () => {
       try {
         return (await require("./bridgeOperator.js").instance().status()).enabled;

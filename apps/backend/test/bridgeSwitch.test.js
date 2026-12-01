@@ -32,7 +32,7 @@ function fakeNodes(list, byHost) {
 
 const LND = { alias: "mine", "tlsautorefresh": true };
 
-function harness({ platform = "umbrel", nodes = fakeNodes(COMPANION, { "10.21.21.64": { hash: SHA } }), settings = { lnd: LND }, stop = async () => {}, unfinished = async () => 0, lf } = {}) {
+function harness({ platform = "umbrel", nodes = fakeNodes(COMPANION, { "10.21.21.64": { hash: SHA } }), settings = { lnd: LND }, stop = async () => {}, unfinished = async () => 0, lf, lndConf = {} } = {}) {
   const state = { settings: JSON.parse(JSON.stringify(settings)), writes: [], stops: 0 };
   // Lightning Fork applies what was written at each restart, unless told.
   state.applied = !!(state.settings.bridge && state.settings.bridge.enabled);
@@ -57,6 +57,7 @@ function harness({ platform = "umbrel", nodes = fakeNodes(COMPANION, { "10.21.21
     },
     unfinished,
     lfEnabled: lf || (async () => state.applied),
+    readLndConfKey: async (key) => lndConf[key],
     now: () => Date.parse("2026-10-04T10:00:00Z"),
   });
   return { sw, state };
@@ -397,4 +398,31 @@ test("the fallback around Tor: off unless chosen, checked as Lightning Fork chec
   assert.equal(on.state.settings.bridge.feedFallback, "direct");
 
   await assert.rejects(harness({ platform: "startos" }).sw.setFeedFallback("direct"), /StartOS/);
+});
+
+test("the fallback around Tor: the same pattern as Lightning Fork's, and lnd.conf's own line shown until saved here", async () => {
+  const { validFeedFallback } = require("../logic/bridgeSwitch.js");
+  for (const bad of ["socks5://vpn:p^ss@10.0.0.2:1080", "socks5://u:50%off@h:1", "socks5://h{:1", "socks5://u:p|w@h:1",
+    "socks5://:secret@h:1", "socks5://h:0", "socks5://h:99999", "socks5://h:1080:2", "socks5://h:1080#", "socks5://-h:1",
+    `socks5://${"u".repeat(256)}:p@h:1`]) {
+    assert.throws(() => validFeedFallback(bad), (e) => e.statusCode === 400, bad);
+  }
+  for (const ok of ["socks5://me%40home:p%5Ess%20w@h:1", "socks5://[::1]:1080", "socks5://me@h:1", `socks5://${"u".repeat(255)}:p@h:1`]) {
+    assert.equal(validFeedFallback(ok), ok);
+  }
+
+  const h = harness({ settings: { lnd: LND, bridge: { enabled: true, sha256Node: "paulscode-knots-sha256" } } });
+  let info = await h.sw.info();
+  assert.equal(info.feedFallback, "off");
+  assert.equal(info.feedFallbackFromLndConf, false);
+
+  // Set by hand in lnd.conf: shown as what runs, until saved here.
+  const own = harness({ settings: { lnd: LND, bridge: { enabled: true, sha256Node: "paulscode-knots-sha256" } }, lndConf: { "bridgerpc.feedfallback": "socks5://me:pw@10.0.0.2:1080" } });
+  info = await own.sw.info();
+  assert.equal(info.feedFallback, "socks5://10.0.0.2:1080");
+  assert.equal(info.feedFallbackFromLndConf, true);
+  await own.sw.setFeedFallback("off");
+  info = await own.sw.info();
+  assert.equal(info.feedFallback, "off");
+  assert.equal(info.feedFallbackFromLndConf, false);
 });

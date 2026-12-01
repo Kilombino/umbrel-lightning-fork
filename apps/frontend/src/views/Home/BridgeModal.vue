@@ -720,13 +720,14 @@
               <div class="kv">
                 <span>When Tor can't read the price</span>
                 <span class="text-right">
-                  {{ feedFallbackSummary(toggleNow.feedFallback) }}
+                  {{ feedFallbackSummary(toggleNow.feedFallback) }}<template v-if="toggleNow.feedFallbackFromLndConf"> (set in lnd.conf)</template>
                   <b-button v-if="!feed.open" size="sm" variant="link" class="px-0 d-block ml-auto" @click="openFeedFallback">Change</b-button>
                 </span>
               </div>
               <div v-if="feed.open">
                 <small class="d-block text-muted mb-2">
-                  The bridge reads NonKYC's and CoinCodex's prices over Tor, and tries a new Tor circuit when a read fails. If they still refuse Tor, the bridge quotes nothing until they stop. You can let it read them another way instead, which shows them an address: this node's, or your proxy's.
+                  The bridge reads NonKYC's and CoinCodex's prices over Tor, and tries a new Tor circuit when a read fails. If Tor still cannot read NonKYC, because NonKYC refuses Tor or is down, the bridge quotes nothing until it can. You can let it read them another way instead, which shows them an address: this node's, or your proxy's. That way is then used whenever Tor cannot read them, including while NonKYC is down.
+                  <template v-if="toggleNow.feedFallbackFromLndConf">It is set in lnd.conf now; saving here replaces that line.</template>
                 </small>
                 <b-form-radio v-model="feed.choice" value="off" class="small mb-1" :disabled="feed.busy">Quote nothing (Tor only)</b-form-radio>
                 <b-form-radio v-model="feed.choice" value="direct" class="small mb-1" :disabled="feed.busy">Read directly (they see this node's IP address)</b-form-radio>
@@ -734,7 +735,7 @@
                 <div v-if="feed.choice === 'proxy'">
                   <label class="small font-weight-bold mb-1" for="bridge-feed-proxy">Proxy</label>
                   <b-form-input id="bridge-feed-proxy" v-model="feed.proxy" type="text" autocomplete="off" spellcheck="false" placeholder="socks5://192.168.1.20:1080" class="neu-input mb-1" :disabled="feed.busy"></b-form-input>
-                  <small class="d-block text-muted mb-2">socks5://host:port, or socks5://user:password@host:port: a VPN's SOCKS5 proxy on your network, for instance.</small>
+                  <small class="d-block text-muted mb-2">socks5://host:port, or socks5://user:password@host:port: a VPN's SOCKS5 proxy on your network, for instance. In the user and password, write characters other than letters, digits and - . _ ~ ! $ &amp; ( ) * + , = as %XX. A saved password is not shown: leave the address as it is to keep it, or enter the user and password again to change them.</small>
                 </div>
                 <small class="d-block text-muted mb-2">Saving restarts Lightning Fork while the bridge is on.</small>
                 <b-button size="sm" variant="primary" class="mr-2" :disabled="feed.busy" @click="saveFeedFallback">{{ feed.busy ? "Saving…" : "Save" }}</b-button>
