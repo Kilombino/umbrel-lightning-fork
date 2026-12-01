@@ -735,7 +735,7 @@
                 <div v-if="feed.choice === 'proxy'">
                   <label class="small font-weight-bold mb-1" for="bridge-feed-proxy">Proxy</label>
                   <b-form-input id="bridge-feed-proxy" v-model="feed.proxy" type="text" autocomplete="off" spellcheck="false" placeholder="socks5://192.168.1.20:1080" class="neu-input mb-1" :disabled="feed.busy"></b-form-input>
-                  <small class="d-block text-muted mb-2">socks5://host:port, or socks5://user:password@host:port: a VPN's SOCKS5 proxy on your network, for instance. In the user and password, write characters other than letters, digits and - . _ ~ ! $ &amp; ( ) * + , = as %XX. A saved password is not shown: leave the address as it is to keep it, or enter the user and password again to change them.</small>
+                  <small class="d-block text-muted mb-2">socks5://host:port, or socks5://user:password@host:port: a VPN's SOCKS5 proxy on your network, for instance. In the user and password, write characters other than letters, digits and - . _ ~ ! $ &amp; ( ) * + , = as %XX. A saved password is not shown: leave the address as it is to keep it, or enter the user and password again to change them. To remove them, save "Quote nothing" first, then the proxy without them.</small>
                 </div>
                 <small class="d-block text-muted mb-2">Saving restarts Lightning Fork while the bridge is on.</small>
                 <b-button size="sm" variant="primary" class="mr-2" :disabled="feed.busy" @click="saveFeedFallback">{{ feed.busy ? "Saving…" : "Save" }}</b-button>
