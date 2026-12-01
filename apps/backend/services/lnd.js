@@ -458,7 +458,9 @@ function getClosedChannels() {
 
 // The newest outgoing payments. With no max_payments lnd returns its
 // first 100, the oldest, so a node with more never showed its latest.
-const PAYMENTS_SHOWN = 1000;
+// The page asks every 10 seconds and decodes each new one's invoice on its
+// first load, one at a time, so the list stays a few hundred long.
+const PAYMENTS_SHOWN = 250;
 
 function getPayments() {
   return initializeRPCClient().then(({ lightning }) =>

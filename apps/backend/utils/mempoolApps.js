@@ -10,12 +10,16 @@ const API = /^https?:\/\/[A-Za-z0-9._-]+(:\d{1,5})?\/?$/;
 const UI_URL = /^https?:\/\/[A-Za-z0-9._-]+(:\d{1,5})?(\/\S*)?$/;
 const PORT = /^\d{1,5}$/;
 const ONION = /^[a-z2-7]{56}\.onion$/;
+// Ids the backend gives a meaning of its own: "mempool.guide" is the public
+// explorer (logic/mempool.js PUBLIC_SOURCE). A listed app under it would be
+// taken for that one, its fee requests sent to the public site.
+const RESERVED_IDS = new Set(["mempool.guide"]);
 
 function parseMempoolApps(text) {
   return String(text || "")
     .split(";")
     .map(entry => entry.split("|").map(part => part.trim()))
-    .filter(p => p.length === 5 && ID.test(p[0]) && NAME.test(p[1]))
+    .filter(p => p.length === 5 && ID.test(p[0]) && !RESERVED_IDS.has(p[0]) && NAME.test(p[1]))
     .filter(p => API.test(p[2]))
     .filter(p => p[3] === "" || PORT.test(p[3]) || UI_URL.test(p[3]))
     .filter(p => p[4] === "" || ONION.test(p[4]))

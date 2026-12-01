@@ -54,6 +54,14 @@ test("entries of the wrong shape are dropped, the rest kept", () => {
   assert.deepEqual(parseMempoolApps(undefined), []);
 });
 
+test("the public explorer's id can't be taken by a listed app", () => {
+  const { PUBLIC_SOURCE } = require("../logic/mempool.js");
+  assert.deepEqual(
+    parseMempoolApps(`${PUBLIC_SOURCE.id}|Mempool Guide|http://10.0.0.5:8080|3006|`),
+    []
+  );
+});
+
 test("an id already named keeps its first entry", () => {
   const named = [{ id: "mempool", name: "Mempool" }];
   const listed = parseMempoolApps(
