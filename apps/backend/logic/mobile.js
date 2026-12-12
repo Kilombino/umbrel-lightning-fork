@@ -404,6 +404,9 @@ function createMobile({
         coins: summary.coins,
         firstSpendableHeight: summary.firstSpendableHeight,
         blocksUntilFirst: summary.blocksUntilFirst,
+        // Whether they come free at different blocks ("the first ..."),
+        // or together.
+        lastSpendableHeight: summary.lastSpendableHeight,
       };
     } catch (error) {
       return null;

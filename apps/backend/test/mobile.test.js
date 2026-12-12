@@ -649,7 +649,7 @@ test("wallet: mined coins still maturing, and when the first can be spent", asyn
   assert.equal(w.onchain.immatureSat, 625);
   assert.equal(w.onchain.confirmedSat, 150000);
   // The tip is 900: 99 blocks before a spend can go in the next one.
-  assert.deepEqual(w.onchain.maturing, { coins: 1, firstSpendableHeight: 1000, blocksUntilFirst: 99 });
+  assert.deepEqual(w.onchain.maturing, { coins: 1, firstSpendableHeight: 1000, blocksUntilFirst: 99, lastSpendableHeight: 1000 });
 
   // None maturing: no extra call, nothing to say.
   let called = false;
