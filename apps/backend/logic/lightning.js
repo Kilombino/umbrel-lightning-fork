@@ -15,7 +15,7 @@ const constants = require("utils/const.js");
 const convert = require("utils/convert.js");
 const nodeHelpers = require("utils/nodeInfo.js");
 const { towerSessions } = require("utils/watchtower.js");
-const { blocksUntilSpendable, walletTipOf, createMaturingCache } = require("utils/maturing.js");
+const { createMaturingCache } = require("utils/maturing.js");
 
 // When the wallet card's maturing coins can be spent, kept per block.
 const maturingCache = createMaturingCache();
@@ -505,12 +505,10 @@ async function getOnChainTransactions() {
   
       // A block's reward, paid to this wallet, first: it has no inputs,
       // so it is never a channel's transaction. Spendable only once a
-      // spend of it would relay, which the node says from which block.
+      // spend of it would relay, from the block the node gives
+      // (spendableHeight); the page counts the wait (helpers/maturity.js).
       if (transaction.coinbase) {
         transaction.type = "MINED";
-        transaction.blocksUntilSpendable = blocksUntilSpendable(
-          transaction.spendableHeight, walletTipOf(transaction)
-        );
       } else if (isSpliceLabel(transaction.label)) {
         // A channel resize next: its transaction spends a channel's
         // funding output like a close and creates one like an open.

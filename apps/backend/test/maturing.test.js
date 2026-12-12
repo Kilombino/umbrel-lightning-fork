@@ -115,7 +115,7 @@ test("a block's reward is listed as mined, with its wait", async () => {
   const mined = txs.find((t) => t.txHash === "aa");
   const deposit = txs.find((t) => t.txHash === "bb");
   assert.equal(mined.type, "MINED");
-  assert.equal(mined.blocksUntilSpendable, 99);
+  assert.equal(mined.spendableHeight, 1100);
   assert.equal(deposit.type, "ON_CHAIN_TRANSACTION_RECEIVED");
   assert.equal(deposit.blocksUntilSpendable, undefined);
 });

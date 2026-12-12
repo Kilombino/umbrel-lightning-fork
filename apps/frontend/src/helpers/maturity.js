@@ -90,7 +90,7 @@ export function unlocksApart(maturing) {
 }
 
 // When the maturing coins can be spent, as a clause: "the first can be spent
-// in about 3 weeks", "it can be spent in about 3 weeks", or "" when the node
+// in about 3 weeks", "spendable in about 3 weeks", or "" when the node
 // doesn't say. `maturing` is the backend's summary ({ coins, blocksUntilFirst,
 // blocksUntilLast }) or null.
 function whenClause(maturing) {
@@ -137,5 +137,7 @@ export function unitWord(unitName, sats) {
 // Whether a node's or the dashboard's refusal is about funds, not a fee or
 // anything else that says "insufficient".
 export function isFundsShortfall(text) {
-  return /insufficient funds|not enough (confirmed |spendable )?(on-chain )?funds/i.test(String(text || ""));
+  return /insufficient funds|not enough (confirmed |spendable )?(on-chain )?funds|not enough witness outputs/i.test(
+    String(text || "")
+  );
 }

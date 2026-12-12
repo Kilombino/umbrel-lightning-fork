@@ -277,6 +277,8 @@ test("the maturing sentences, for one reward, several, and none known", () => {
   assert.equal(unitWord("btc", 298), "BTC");
   assert.ok(isFundsShortfall("insufficient funds available to construct transaction"));
   assert.ok(isFundsShortfall("Not enough confirmed funds for this amount and its fee."));
+  // lnd's refusal when a channel's funding can't be covered.
+  assert.ok(isFundsShortfall("not enough witness outputs to create funding transaction, need 0.01 BTC only have 0.005 BTC available"));
   assert.ok(!isFundsShortfall("insufficient fee"));
   assert.ok(!isFundsShortfall("min relay fee not met"));
 });
