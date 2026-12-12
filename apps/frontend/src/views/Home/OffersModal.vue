@@ -202,7 +202,8 @@ export default {
     // start at; say so when none of those channels is up.
     reachWarning(offer) {
       const peer = (offer.pathPeers || [])[0];
-      const who = peer ? `your channel peer ${peer.slice(0, 10)}…` : "your channel peer";
+      const name = offer.pathPeerAlias || (peer ? `${peer.slice(0, 10)}…` : "");
+      const who = name ? `your channel peer ${name}` : "your channel peer";
       if (offer.reach === "offline") {
         return `Can't be paid right now: ${who}, which payers reach your node through, is offline.`;
       }

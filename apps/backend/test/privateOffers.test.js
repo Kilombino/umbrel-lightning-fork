@@ -40,6 +40,7 @@ const stub = {
     state.disabled.push(id);
   },
   listOffers: async () => ({ offers: state.offers }),
+  getNodeInfo: async (pubkey) => ({ node: { alias: pubkey === PEER_A ? "alpha" : "" } }),
   getOpenChannels: async () => {
     if (state.channelsError) {
       throw state.channelsError;
@@ -115,6 +116,8 @@ test("whether payers can reach a private offer", async () => {
   ];
   let offers = await logic.listOffers(false);
   assert.deepEqual(offers.map((o) => o.reach), ["offline", "ok", "ok", "unknown", ""]);
+  assert.equal(offers[0].pathPeerAlias, "alpha", "named in the warning");
+  assert.equal(offers[1].pathPeerAlias, undefined, "no warning, no lookup");
 
   state.channels = [{ remotePubkey: PEER_B, active: false }];
   offers = await logic.listOffers(false);

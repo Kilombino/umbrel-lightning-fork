@@ -138,8 +138,20 @@ async function listOffers(activeOnly) {
     } catch (error) {
       // Without the channels, nothing is said about reaching the offers.
     }
+    const aliases = {};
     for (const offer of offers) {
       offer.reach = offer.private ? privateOfferReach(offer, channels) : "";
+      // The peer's name, for the warning on one that can't be paid.
+      const peer = offer.pathPeers[0];
+      if (peer && (offer.reach === "offline" || offer.reach === "closed")) {
+        if (!(peer in aliases)) {
+          aliases[peer] = await lndService
+            .getNodeInfo(peer, false)
+            .then((info) => (info && info.node && info.node.alias) || "")
+            .catch(() => "");
+        }
+        offer.pathPeerAlias = aliases[peer];
+      }
     }
   }
   return offers;
