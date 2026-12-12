@@ -201,3 +201,35 @@ test("Tor unable to read the price: where to allow another way, on each platform
   assert.match(bridge.feedFallbackSummary("direct"), /your IP address/);
   assert.equal(bridge.feedFallbackSummary("socks5://10.0.0.2:1080"), "Read through the proxy at 10.0.0.2:1080");
 });
+
+const maturity = await load("maturity");
+
+test("a mined coin's wait reads as a hedged, rounded duration", () => {
+  const { maturityWait, maturityWhen, blockNumber } = maturity;
+  assert.equal(maturityWait(0), "less than an hour");
+  assert.equal(maturityWait(2), "less than an hour");
+  assert.equal(maturityWait(3), "about 1 hour");
+  assert.equal(maturityWait(6), "about 1 hour");
+  assert.equal(maturityWait(12), "about 2 hours");
+  // The unit comes from the rounded count: 431 and 432 blocks both read
+  // as 3 days, not 72 hours and 3 days.
+  assert.equal(maturityWait(431), "about 3 days");
+  assert.equal(maturityWait(432), "about 3 days");
+  assert.equal(maturityWait(13 * 144), "about 13 days");
+  assert.equal(maturityWait(14 * 144), "about 2 weeks");
+  assert.equal(maturityWait(6480), "about 6 weeks");
+  assert.equal(maturityWait(25920), "about 6 months");
+  assert.equal(maturityWhen(1), "within the hour");
+  assert.equal(maturityWhen(6480), "in about 6 weeks");
+  assert.equal(blockNumber(1005839), "1,005,839");
+});
+
+test("no wait reads as a count that belongs to the unit above", () => {
+  const { maturityWait } = maturity;
+  const limit = { hour: 72, day: 14, week: 10, month: Infinity };
+  for (let blocks = 3; blocks <= 60000; blocks++) {
+    const m = /^about (\d+) (hour|day|week|month)s?$/.exec(maturityWait(blocks));
+    assert.ok(m, `${blocks}: ${maturityWait(blocks)}`);
+    assert.ok(Number(m[1]) >= 1 && Number(m[1]) < limit[m[2]], `${blocks}: ${m[0]}`);
+  }
+});

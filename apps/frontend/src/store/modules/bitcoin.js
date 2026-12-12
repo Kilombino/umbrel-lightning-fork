@@ -36,6 +36,9 @@ const state = () => ({
     pendingIn: -1,
     pendingOut: -1,
     immatureCoinbase: 0,
+    // When the first maturing coin can be spent (blocksUntilFirst, coins,
+    // firstSpendableHeight, ...), or null when the node doesn't say.
+    maturing: null,
   },
   transactions: [
     { type: "loading" },
@@ -101,6 +104,8 @@ const mutations = {
     // none of the balances above. Absent from daemons before .13.
     state.balance.immatureCoinbase =
       parseInt(balance.immatureCoinbaseBalance) || 0;
+    state.balance.maturing =
+      state.balance.immatureCoinbase > 0 ? balance.maturing || null : null;
   },
 
   transactions(state, transactions) {
@@ -343,7 +348,15 @@ const getters = {
         // doesn't say (a resize either way).
         let channelAction = "";
 
-        if (tx.type === "CHANNEL_RESIZE") {
+        // A block's reward paid to this wallet, and while it matures, how
+        // many blocks are left before it can be spent.
+        let maturingBlocks = 0;
+        if (tx.type === "MINED") {
+          description = "Mining reward";
+          if (Number(tx.spendableHeight) > 0 && Number(tx.numConfirmations) > 0) {
+            maturingBlocks = Number(tx.blocksUntilSpendable) || 0;
+          }
+        } else if (tx.type === "CHANNEL_RESIZE") {
           description = "Lightning Wallet";
           channelAction = "Channel resize";
         } else if (tx.type === "CHANNEL_OPEN" || tx.type === "PENDING_OPEN") {
@@ -364,6 +377,9 @@ const getters = {
           hash: tx.txHash,
           confirmations: tx.numConfirmations,
           channelAction,
+          mined: tx.type === "MINED",
+          maturingBlocks,
+          spendableHeight: Number(tx.spendableHeight) || 0,
         });
       });
 

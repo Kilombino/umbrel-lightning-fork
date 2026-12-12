@@ -7,6 +7,7 @@
 const { ValidationError } = require("../models/errors.js");
 const { parseAddress, otherNetwork } = require("../utils/bitcoinAddress.js");
 const { setsBlake2b: bolt12SetsBlake2b } = require("../utils/bolt12Features.js");
+const { blocksUntilSpendable, maturingSummary } = require("../utils/maturing.js");
 const {
   routingFeeLimit,
   MIN_HOLD_SECONDS,
@@ -382,6 +383,25 @@ function createMobile({
     };
   }
 
+  // When mined coins still maturing can be spent: asked only while there
+  // are some, and null if the node doesn't say or can't be asked.
+  async function maturing(immatureSat, state) {
+    if (!(immatureSat > 0)) {
+      return null;
+    }
+    try {
+      const coins = await lnd().listUnspent({ includeImmature: true });
+      const summary = maturingSummary(coins && coins.utxos, state && state.blockHeight);
+      return summary && {
+        coins: summary.coins,
+        firstSpendableHeight: summary.firstSpendableHeight,
+        blocksUntilFirst: summary.blocksUntilFirst,
+      };
+    } catch (error) {
+      return null;
+    }
+  }
+
   // The two balances the app shows, and what is on its way into each.
   async function wallet() {
     const [chain, channels, state] = await Promise.all([
@@ -403,6 +423,10 @@ function createMobile({
         // Part of unconfirmedSat: what channel resizes moved here and is
         // still confirming. An older app keeps showing it as unconfirmed.
         fromChannelsSat: num(channels.pendingSpliceToWalletSat),
+        // Mined coins not yet spendable, in none of the figures above, and
+        // when the first can be spent (null when the node doesn't say).
+        immatureSat: num(chain.immatureCoinbaseBalance),
+        maturing: await maturing(num(chain.immatureCoinbaseBalance), state),
       },
       lightning: {
         outboundSat: local,
@@ -1878,6 +1902,13 @@ function createMobile({
       const texts = await Promise.all(chunk.map((p) => describePayment(p)));
       chunk.forEach((p, k) => descriptionsByHash.set(p.paymentHash, texts[k]));
     }
+    // The tip, for how long a mined coin has left; asked only when there
+    // is one, and 0 (saying nothing) if it can't be.
+    const tip = (txs || []).some((tx) => tx.coinbase)
+      ? await Promise.resolve()
+          .then(() => lnd().getInfo())
+          .then((i) => num(i && i.blockHeight), () => 0)
+      : 0;
     const items = [];
     for (const tx of txs || []) {
       const amount = num(tx.amount);
@@ -1893,9 +1924,17 @@ function createMobile({
         timestamp: num(tx.timeStamp),
         status: num(tx.numConfirmations) > 0 ? "confirmed" : "pending",
         confirmations: num(tx.numConfirmations),
-        description: channelTxDescription(label),
+        description: tx.coinbase ? "Mining reward" : channelTxDescription(label),
         reference: tx.txHash,
       });
+      // A block's reward: spendable from spendableHeight; until then
+      // blocksUntilSpendable says how many blocks are left.
+      if (tx.coinbase) {
+        const item = items[items.length - 1];
+        item.mined = true;
+        item.spendableHeight = num(tx.spendableHeight);
+        item.blocksUntilSpendable = num(tx.numConfirmations) > 0 ? blocksUntilSpendable(tx.spendableHeight, tip) : 0;
+      }
     }
     for (const p of (payments && payments.payments) || []) {
       const status = String(p.status || "").toUpperCase();

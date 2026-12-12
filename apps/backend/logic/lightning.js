@@ -15,6 +15,7 @@ const constants = require("utils/const.js");
 const convert = require("utils/convert.js");
 const nodeHelpers = require("utils/nodeInfo.js");
 const { towerSessions } = require("utils/watchtower.js");
+const { blocksUntilSpendable, maturingSummary } = require("utils/maturing.js");
 
 const UNIMPLEMENTED_CODE = 12;
 
@@ -455,6 +456,11 @@ async function getOnChainTransactions() {
     const openChannels = await lndService.getOpenChannels();
     const closedChannels = await lndService.getClosedChannels();
     const pendingChannelRPC = await lndService.getPendingChannels();
+    // The chain tip, for how long mined coins have left to mature; unknown
+    // (0) says nothing about them rather than failing the list.
+    const tip = await Promise.resolve()
+      .then(() => lndService.getInfo())
+      .then((info) => Number(info && info.blockHeight) || 0, () => 0);
   
     const pendingOpeningChannelTransactions = [];
     for (const pendingChannel of pendingChannelRPC.pendingOpenChannels) {
@@ -499,9 +505,14 @@ async function getOnChainTransactions() {
     for (const transaction of transactions) {
       const txHash = transaction.txHash;
   
+      // A block's reward, paid to this wallet: spendable only once a
+      // spend of it would relay, which the node says from which block.
+      if (transaction.coinbase) {
+        transaction.type = "MINED";
+        transaction.blocksUntilSpendable = blocksUntilSpendable(transaction.spendableHeight, tip);
       // A channel resize first: its transaction spends a channel's funding
       // output like a close and creates one like an open.
-      if (isSpliceLabel(transaction.label)) {
+      } else if (isSpliceLabel(transaction.label)) {
         transaction.type = "CHANNEL_RESIZE";
       } else if (openChannelTransactions.includes(txHash)) {
         transaction.type = "CHANNEL_OPEN";
@@ -878,8 +889,24 @@ async function getSyncStatus() {
 }
 
 // Returns the wallet balance and pending confirmation balance.
-function getWalletBalance() {
-  return lndService.getWalletBalance();
+// The wallet's balance, and when it holds mined coins still maturing, when
+// the first of them can be spent (`maturing`). Saying when costs two more
+// calls, made only while there are such coins; if they fail, the balance is
+// still answered.
+async function getWalletBalance() {
+  const balance = await lndService.getWalletBalance();
+  if (Number(balance.immatureCoinbaseBalance) > 0) {
+    try {
+      const [coins, info] = await Promise.all([
+        lndService.listUnspent({ includeImmature: true }),
+        lndService.getInfo(),
+      ]);
+      balance.maturing = maturingSummary(coins && coins.utxos, info && info.blockHeight);
+    } catch (error) {
+      balance.maturing = null;
+    }
+  }
+  return balance;
 }
 
 // Creates and initialized a Lightning wallet.

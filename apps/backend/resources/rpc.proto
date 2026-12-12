@@ -860,6 +860,13 @@ message Utxo {
 
     /// The number of confirmations for the Utxo
     int64 confirmations = 6 [json_name = "confirmations"];
+
+    /// A mined coin not yet mature enough to spend (only with
+    /// include_immature).
+    bool immature_coinbase = 1001;
+
+    /// For such a coin, the first block a spend of it can be mined in.
+    int32 spendable_height = 1002;
 }
 
 message Transaction {
@@ -892,6 +899,13 @@ message Transaction {
 
     /// The label the wallet gave the transaction.
     string label = 10;
+
+    /// A block's coinbase, such as a mining reward paid to this wallet.
+    bool coinbase = 1001;
+
+    /// For a confirmed coinbase, the first block a spend of it can be mined
+    /// in. Zero otherwise.
+    int32 spendable_height = 1002;
 }
 message GetTransactionsRequest {
 }
@@ -1140,6 +1154,9 @@ message ListUnspentRequest {
 
     /// The maximum number of confirmations to be included.
     int32 max_confs = 2;
+
+    /// Also list the mined coins not yet mature enough to spend.
+    bool include_immature = 1001;
 }
 message ListUnspentResponse {
     /// A list of utxos
