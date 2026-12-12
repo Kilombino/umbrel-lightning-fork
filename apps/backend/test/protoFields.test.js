@@ -79,3 +79,16 @@ test("resize requests encode against their messages", () => {
   assert.equal(start.force_low_fee, true);
   assert.equal(start.amount_sat.toNumber(), 300000);
 });
+
+// Private offers: the request's no_issuer_id and the offer's path peers,
+// with Lightning Fork's numbers.
+test("offers fields for private offers carry Lightning Fork's numbers", () => {
+  const builder = ProtoBuf.loadProtoFile(path.join(__dirname, "..", "resources", "offersrpc.proto"));
+  const field = (msg, name) =>
+    builder
+      .lookup(`offersrpc.${msg}`)
+      .getChildren(ProtoBuf.Reflect.Message.Field)
+      .find((f) => f.name === name);
+  assert.equal(field("CreateOfferRequest", "no_issuer_id").id, 10);
+  assert.equal(field("Offer", "path_introduction_nodes").id, 16);
+});
