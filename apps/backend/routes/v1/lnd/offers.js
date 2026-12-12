@@ -68,7 +68,7 @@ router.get(
 router.post(
   "/",
   safeHandler(async (req, res, next) => {
-    const { description, amountSat, absoluteExpiry, label, quantityAny } = req.body;
+    const { description, amountSat, absoluteExpiry, label, quantityAny, private: hidden } = req.body;
     try {
       if (typeof description !== "string") {
         throw bad("Description must be text");
@@ -87,6 +87,7 @@ router.post(
         absoluteExpiry: Number(absoluteExpiry || 0),
         label: typeof label === "string" ? label : "",
         quantityAny: Boolean(quantityAny),
+        private: hidden === true,
       })
     );
   })

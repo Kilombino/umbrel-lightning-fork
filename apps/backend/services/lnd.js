@@ -890,7 +890,7 @@ function bytesFromHex(hex) {
   return Buffer.from(hex || "", "hex");
 }
 
-function createOffer({ description, amountMsat, absoluteExpiry, issuer, label, quantityMax, quantityAny }) {
+function createOffer({ description, amountMsat, absoluteExpiry, issuer, label, quantityMax, quantityAny, noIssuerId }) {
   const rpcPayload = {
     description: description || "",
     amount_msat: amountMsat || 0,
@@ -899,6 +899,7 @@ function createOffer({ description, amountMsat, absoluteExpiry, issuer, label, q
     label: label || "",
     quantity_max: quantityMax || 0,
     quantity_any: Boolean(quantityAny),
+    no_issuer_id: Boolean(noIssuerId),
   };
 
   return initializeRPCClient().then(({ offers }) =>

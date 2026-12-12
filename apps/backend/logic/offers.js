@@ -4,6 +4,7 @@
 // node.
 const lndService = require("services/lnd.js");
 const { offerFailure } = require("utils/offerFailure.js");
+const { LndError, ValidationError } = require("models/errors.js");
 
 const MSAT_PER_SAT = 1000;
 
@@ -48,6 +49,10 @@ function presentOffer(offer) {
     label: offer.label,
     issuerId: toHex(offer.issuerId),
     numPaths: Number(offer.numPaths || 0),
+    // Private: the offer leaves the node id out, so payers reach the node
+    // only over its paths, which start at the peers listed here.
+    private: !toHex(offer.issuerId) && Number(offer.numPaths || 0) > 0,
+    pathPeers: (offer.pathIntroductionNodes || []).map(toHex),
     chains: (offer.chains || []).map(toHex),
     issuer: offer.issuer,
     quantityMax: Number(offer.quantityMax || 0),
@@ -71,20 +76,90 @@ function presentInvoiceInfo(invoice) {
   };
 }
 
-async function createOffer({ description, amountSat, absoluteExpiry, label, quantityAny }) {
-  const res = await lndService.createOffer({
-    description,
-    amountMsat: satToMsat(amountSat),
-    absoluteExpiry,
-    label,
-    quantityAny,
-  });
-  return { offer: presentOffer(res.offer), created: Boolean(res.created) };
+// The node's refusals of a private offer, as sentences a person can act on.
+function privateOfferFailure(error) {
+  if (!(error instanceof LndError)) {
+    return error;
+  }
+  const detail = String((error.error && error.error.details) || "");
+  if (/needs blinded paths, and none could be built/.test(detail)) {
+    return new ValidationError(
+      "A private offer needs a channel with a peer that is online and relays onion messages, for payers to reach your node through. Open one, or wait for your peers to come online, and try again.",
+      400
+    );
+  }
+  if (/remote signer/.test(detail)) {
+    return new ValidationError(
+      "Private offers aren't available when your node's keys are on a remote signer.",
+      400
+    );
+  }
+  return error;
+}
+
+async function createOffer({ description, amountSat, absoluteExpiry, label, quantityAny, private: hidden }) {
+  let res;
+  try {
+    res = await lndService.createOffer({
+      description,
+      amountMsat: satToMsat(amountSat),
+      absoluteExpiry,
+      label,
+      quantityAny,
+      noIssuerId: Boolean(hidden),
+    });
+  } catch (error) {
+    throw hidden ? privateOfferFailure(error) : error;
+  }
+  const offer = presentOffer(res.offer);
+
+  // A node from before private offers ignores the request for one and makes
+  // an offer that names it. That offer must not be handed out as private:
+  // one made just now is disabled, and the user told to update.
+  if (hidden && !offer.private) {
+    if (res.created) {
+      await lndService.disableOffer(offer.offerId).catch(() => {});
+    }
+    throw new ValidationError(
+      "Your node can't make private offers yet. Update Lightning Fork, then try again.",
+      400
+    );
+  }
+  return { offer, created: Boolean(res.created) };
 }
 
 async function listOffers(activeOnly) {
   const res = await lndService.listOffers(activeOnly);
-  return (res.offers || []).map(presentOffer);
+  const offers = (res.offers || []).map(presentOffer);
+  if (offers.some((offer) => offer.private && offer.active)) {
+    let channels = null;
+    try {
+      channels = await lndService.getOpenChannels();
+    } catch (error) {
+      // Without the channels, nothing is said about reaching the offers.
+    }
+    for (const offer of offers) {
+      offer.reach = offer.private ? privateOfferReach(offer, channels) : "";
+    }
+  }
+  return offers;
+}
+
+// Whether payers can reach a private offer now, from the channels with the
+// peers its paths start at: "ok" when one of them is active, "offline" when
+// there are channels but none is active, "closed" when there are none, and
+// "unknown" when that can't be told (the node doesn't say which peers, or
+// the channels couldn't be listed).
+function privateOfferReach(offer, channels) {
+  if (!channels || !offer.pathPeers.length) {
+    return "unknown";
+  }
+  const withPeers = channels.filter((channel) => offer.pathPeers.includes(channel.remotePubkey));
+  if (withPeers.some((channel) => channel.active)) {
+    return "ok";
+  }
+
+  return withPeers.length ? "offline" : "closed";
 }
 
 async function disableOffer(offerId) {
@@ -184,6 +259,7 @@ async function listInvoices(offerId) {
 }
 
 module.exports = {
+  privateOfferReach,
   createOffer,
   listOffers,
   disableOffer,

@@ -76,6 +76,16 @@
           placeholder="e.g. pool payouts"
           :disabled="form.busy"
         ></b-input>
+        <b-form-checkbox v-model="form.private" class="mb-1" :disabled="form.busy">
+          <small class="font-weight-bold">Keep my node private</small>
+        </b-form-checkbox>
+        <small class="text-muted d-block mb-3">
+          The offer won't name your node. Payers reach it through one of your
+          channel peers, so they can tell only that it is one of that peer's
+          neighbours. The offer then depends on that peer: if the channel
+          closes or the peer goes offline, it can't be paid until you make a
+          new one. Payers pay slightly more in routing fees.
+        </small>
         <div class="d-flex justify-content-end">
           <b-button variant="link" size="sm" class="mr-2" @click="creating = false" :disabled="form.busy">Cancel</b-button>
           <b-button variant="success" size="sm" @click="create" :disabled="form.busy || !form.description.trim()">
@@ -108,8 +118,12 @@
               <span v-if="offer.absoluteExpiry"> · {{ expiryText(offer.absoluteExpiry) }}</span>
             </small>
           </div>
-          <b-badge :variant="offer.active ? 'success' : 'secondary'" pill>{{ offer.active ? "Active" : "Disabled" }}</b-badge>
+          <div class="d-flex flex-shrink-0">
+            <b-badge v-if="offer.private" variant="info" pill class="mr-1" v-b-tooltip.hover title="Doesn't name your node">Private</b-badge>
+            <b-badge :variant="offer.active ? 'success' : 'secondary'" pill>{{ offer.active ? "Active" : "Disabled" }}</b-badge>
+          </div>
         </div>
+        <small v-if="offer.active && reachWarning(offer)" class="text-warning d-block mt-1">{{ reachWarning(offer) }}</small>
         <div class="d-flex flex-wrap mt-2">
           <b-button variant="link" size="sm" class="pl-0" @click="toggleShow(offer.offerId)">
             {{ shown === offer.offerId ? "Hide" : "Show" }} offer
@@ -163,6 +177,7 @@ export default {
         amountSat: null,
         expiry: 0,
         label: "",
+        private: false,
         busy: false,
         error: "",
       },
@@ -183,6 +198,19 @@ export default {
       const when = moment(unixSeconds * 1000);
       return when.isBefore(moment()) ? `expired ${when.fromNow()}` : `expires ${when.fromNow()}`;
     },
+    // A private offer can be paid only through the channel peers its paths
+    // start at; say so when none of those channels is up.
+    reachWarning(offer) {
+      const peer = (offer.pathPeers || [])[0];
+      const who = peer ? `your channel peer ${peer.slice(0, 10)}…` : "your channel peer";
+      if (offer.reach === "offline") {
+        return `Can't be paid right now: ${who}, which payers reach your node through, is offline.`;
+      }
+      if (offer.reach === "closed") {
+        return `Can't be paid: the channel with ${who}, which payers reach your node through, is closed. Make a new offer.`;
+      }
+      return "";
+    },
     stateLabel(state) {
       return { SETTLED: "Paid", OPEN: "Awaiting payment", CANCELED: "Expired", ACCEPTED: "Paying" }[state] || state;
     },
@@ -201,7 +229,7 @@ export default {
       this.loading = false;
     },
     startCreate() {
-      this.form = { description: "", amountSat: null, expiry: 0, label: "", busy: false, error: "" };
+      this.form = { description: "", amountSat: null, expiry: 0, label: "", private: false, busy: false, error: "" };
       this.creating = true;
     },
     async create() {
@@ -212,6 +240,7 @@ export default {
         amountSat: this.form.amountSat || 0,
         absoluteExpiry: this.form.expiry ? Math.floor(Date.now() / 1000) + this.form.expiry : 0,
         label: this.form.label.trim(),
+        private: this.form.private,
       };
       try {
         const res = await API.post(`${process.env.VUE_APP_API_BASE_URL}/v1/lnd/offers`, payload);

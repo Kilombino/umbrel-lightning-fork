@@ -100,8 +100,9 @@ message CreateOfferRequest {
     string label = 6;
 
     // Put blinded paths on the offer even though the node announces an
-    // address. Blinded paths hide the node id and let an unannounced node
-    // be reached; they also make the offer string longer.
+    // address. Blinded paths let an unannounced node be reached and make
+    // the offer string longer. The offer still names the node id; to leave
+    // it out, set no_issuer_id.
     bool with_paths = 7;
 
     // Never put blinded paths on the offer, even when the node announces no
@@ -110,6 +111,13 @@ message CreateOfferRequest {
 
     // Let a request ask for any quantity. Excludes quantity_max.
     bool quantity_any = 9;
+
+    // Leave the node id (offer_issuer_id) out of the offer, so it does not
+    // name this node: payers reach it only over the offer's blinded paths,
+    // and each invoice is signed by this node's blinded id on the path the
+    // request came over. Implies with_paths; refused with no_paths, when no
+    // path can be built, or when the node key is on a remote signer.
+    bool no_issuer_id = 10;
 }
 
 message Offer {
@@ -163,6 +171,13 @@ message Offer {
 
     // Whether a request may ask for any quantity.
     bool quantity_any = 15;
+
+    // The introduction node of each of the offer's blinded paths, where the
+    // path names it by node id (33 bytes, compressed). A path that names its
+    // introduction node by channel instead is left out. For this node's own
+    // offers these are the channel peers the paths start at, which an offer
+    // without the node id depends on to be reached.
+    repeated bytes path_introduction_nodes = 16;
 }
 
 message CreateOfferResponse {
