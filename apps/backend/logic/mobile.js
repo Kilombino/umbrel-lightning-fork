@@ -7,7 +7,7 @@
 const { ValidationError } = require("../models/errors.js");
 const { parseAddress, otherNetwork } = require("../utils/bitcoinAddress.js");
 const { setsBlake2b: bolt12SetsBlake2b } = require("../utils/bolt12Features.js");
-const { blocksUntilSpendable, walletTipOf, maturingSummary } = require("../utils/maturing.js");
+const { blocksUntilSpendable, walletTipOf, createMaturingCache } = require("../utils/maturing.js");
 const {
   routingFeeLimit,
   MIN_HOLD_SECONDS,
@@ -338,6 +338,8 @@ function createMobile({
   // Descriptions of paid invoices, by payment hash: a payment does not carry
   // its invoice's description, so it is read from the invoice once.
   const descriptions = new Map();
+  // When maturing coins can be spent, kept per block (utils/maturing.js).
+  const maturingCache = createMaturingCache();
 
   async function describePayment(p) {
     const hash = p.paymentHash;
@@ -390,10 +392,14 @@ function createMobile({
       return null;
     }
     try {
-      const coins = await lnd().listUnspent({ includeImmature: true });
-      // Counted from the node's tip only while the wallet is synced to it.
-      const tip = state && state.syncedToChain ? state.blockHeight : 0;
-      const summary = maturingSummary(coins && coins.utxos, tip);
+      // Counted from the node's tip only while the wallet is synced to
+      // it; the coin listing runs once per block.
+      const summary = await maturingCache({
+        tip: state && state.blockHeight,
+        synced: Boolean(state && state.syncedToChain),
+        immatureSat,
+        list: () => lnd().listUnspent({ includeImmature: true }),
+      });
       return summary && {
         coins: summary.coins,
         firstSpendableHeight: summary.firstSpendableHeight,

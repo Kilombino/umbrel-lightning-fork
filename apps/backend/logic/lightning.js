@@ -15,7 +15,10 @@ const constants = require("utils/const.js");
 const convert = require("utils/convert.js");
 const nodeHelpers = require("utils/nodeInfo.js");
 const { towerSessions } = require("utils/watchtower.js");
-const { blocksUntilSpendable, walletTipOf, maturingSummary } = require("utils/maturing.js");
+const { blocksUntilSpendable, walletTipOf, createMaturingCache } = require("utils/maturing.js");
+
+// When the wallet card's maturing coins can be spent, kept per block.
+const maturingCache = createMaturingCache();
 
 const UNIMPLEMENTED_CODE = 12;
 
@@ -888,21 +891,22 @@ async function getSyncStatus() {
 
 // Returns the wallet balance and pending confirmation balance.
 // The wallet's balance. With `maturing`, while it holds mined coins still
-// maturing, also when they can be spent (`maturing`), which costs two more
-// calls: only the wallet card asks, not the widgets that poll every few
-// seconds. The wait is counted from the node's tip only while the wallet is
+// maturing, also when they can be spent (`maturing`): a getinfo, and a coin
+// listing once per block (maturingCache). Only the wallet card asks, not the
+// widgets. The wait is counted from the node's tip only while the wallet is
 // synced to it; otherwise the summary says when by block, not how long. If
 // the calls fail, the balance is still answered.
 async function getWalletBalance({ maturing = false } = {}) {
   const balance = await lndService.getWalletBalance();
   if (maturing && Number(balance.immatureCoinbaseBalance) > 0) {
     try {
-      const [coins, info] = await Promise.all([
-        lndService.listUnspent({ includeImmature: true }),
-        lndService.getInfo(),
-      ]);
-      const tip = info && info.syncedToChain ? info.blockHeight : 0;
-      balance.maturing = maturingSummary(coins && coins.utxos, tip);
+      const info = await lndService.getInfo();
+      balance.maturing = await maturingCache({
+        tip: info && info.blockHeight,
+        synced: Boolean(info && info.syncedToChain),
+        immatureSat: balance.immatureCoinbaseBalance,
+        list: () => lndService.listUnspent({ includeImmature: true }),
+      });
     } catch (error) {
       balance.maturing = null;
     }

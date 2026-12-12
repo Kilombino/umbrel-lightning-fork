@@ -81,6 +81,14 @@ export function maturingRowLabel(blocks) {
   return known(blocks) ? `Maturing · ${maturityWait(blocks)} left` : "Maturing";
 }
 
+// Whether the maturing coins come free at different blocks: several rewards,
+// not one reward paying several outputs or rewards from the same block.
+export function unlocksApart(maturing) {
+  return Boolean(
+    maturing && Number(maturing.lastSpendableHeight) > Number(maturing.firstSpendableHeight)
+  );
+}
+
 // When the maturing coins can be spent, as a clause: "the first can be spent
 // in about 3 weeks", "it can be spent in about 3 weeks", or "" when the node
 // doesn't say. `maturing` is the backend's summary ({ coins, blocksUntilFirst,
@@ -89,7 +97,7 @@ function whenClause(maturing) {
   if (!maturing || !known(maturing.blocksUntilFirst)) {
     return "";
   }
-  return Number(maturing.coins) > 1
+  return unlocksApart(maturing)
     ? `the first can be spent ${maturityWhen(maturing.blocksUntilFirst)}`
     : `spendable ${maturityWhen(maturing.blocksUntilFirst)}`;
 }
@@ -101,7 +109,7 @@ export function maturingNote(amount, maturing) {
   if (!maturing || !known(maturing.blocksUntilFirst)) {
     return `${base}, still maturing.`;
   }
-  if (Number(maturing.coins) > 1) {
+  if (unlocksApart(maturing)) {
     const last = known(maturing.blocksUntilLast)
       ? `, the last ${maturityWhen(maturing.blocksUntilLast)}`
       : "";

@@ -119,3 +119,31 @@ test("a block's reward is listed as mined, with its wait", async () => {
   assert.equal(deposit.type, "ON_CHAIN_TRANSACTION_RECEIVED");
   assert.equal(deposit.blocksUntilSpendable, undefined);
 });
+
+test("the coin listing behind the summary runs once per block, and a failure isn't kept", async () => {
+  const { createMaturingCache } = require("utils/maturing.js");
+  const cache = createMaturingCache();
+  let calls = 0;
+  let fail = false;
+  const list = async () => {
+    calls += 1;
+    if (fail) {
+      throw new Error("down");
+    }
+    return { utxos: [coin(500, 1300)] };
+  };
+  const at = (tip, immatureSat = 500) => cache({ tip, synced: true, immatureSat, list });
+  assert.equal((await at(1000)).blocksUntilFirst, 299);
+  await at(1000);
+  await at(1000);
+  assert.equal(calls, 1, "polls within a block share one listing");
+  assert.equal((await at(1001)).blocksUntilFirst, 298);
+  assert.equal(calls, 2);
+  await at(1001, 900);
+  assert.equal(calls, 3, "a new maturing total lists again");
+  fail = true;
+  await assert.rejects(at(1002));
+  fail = false;
+  assert.equal((await at(1002)).blocksUntilFirst, 297, "a failure is asked again");
+  assert.equal(calls, 5);
+});

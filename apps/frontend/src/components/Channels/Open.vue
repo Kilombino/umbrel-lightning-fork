@@ -316,9 +316,12 @@ export default {
         }, 200);
       } catch (error) {
         this.isOpening = false;
-        this.error = this.withMaturing(
-          getErrorMessage(error, "Unable to open channel. Please try again.")
-        );
+        // A refusal from the peer is about the peer's side, whatever it
+        // says: nothing about this wallet's coins is added to it.
+        const message = getErrorMessage(error, "Unable to open channel. Please try again.");
+        this.error = /funding error from|peer|remote/i.test(message)
+          ? message
+          : this.withMaturing(message);
       }
     },
     // A refusal for funds while mined coins are still maturing: keep it,

@@ -650,6 +650,7 @@ import {
   maturingRowLabel,
   stillMaturing,
   unitWord,
+  unlocksApart,
 } from "@/helpers/maturity.js";
 
 import CountUp from "@/components/Utility/CountUp";
@@ -734,7 +735,7 @@ export default {
       const m = this.maturing;
       let text =
         "Coins from mining can't be spent until they are deep enough in the chain for the network to relay a spend of them, which on this chain can take months. Until then they aren't in the balance above, and Max leaves them out.";
-      if (m && m.coins > 1) {
+      if (unlocksApart(m)) {
         text += ` The first can be spent from block ${blockNumber(m.firstSpendableHeight)}, the last from block ${blockNumber(m.lastSpendableHeight)}.`;
       } else if (m) {
         text += ` It can be spent from block ${blockNumber(m.firstSpendableHeight)}.`;

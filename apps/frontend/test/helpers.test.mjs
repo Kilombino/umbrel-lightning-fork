@@ -257,12 +257,16 @@ test("a reward's row counts from the wallet's own tip", () => {
 
 test("the maturing sentences, for one reward, several, and none known", () => {
   const { maturingNote, stillMaturing, unitWord, isFundsShortfall } = maturity;
-  const one = { coins: 1, blocksUntilFirst: 66, blocksUntilLast: 66 };
-  const two = { coins: 2, blocksUntilFirst: 66, blocksUntilLast: 97 };
+  const one = { coins: 1, firstSpendableHeight: 3874, lastSpendableHeight: 3874, blocksUntilFirst: 66, blocksUntilLast: 66 };
+  const two = { coins: 2, firstSpendableHeight: 3874, lastSpendableHeight: 3905, blocksUntilFirst: 66, blocksUntilLast: 97 };
+  // Two outputs, or two rewards, that come free at the same block: one time.
+  const together = { coins: 2, firstSpendableHeight: 3874, lastSpendableHeight: 3874, blocksUntilFirst: 66, blocksUntilLast: 66 };
   const unknown = { coins: 2, blocksUntilFirst: null, blocksUntilLast: null };
   assert.equal(maturingNote("149 sats", one), "Not in your balance yet: 149 sats from mining, spendable in about 11 hours.");
   assert.equal(maturingNote("298 sats", two),
     "Not in your balance yet: 298 sats from mining. The first can be spent in about 11 hours, the last in about 16 hours.");
+  assert.equal(maturingNote("298 sats", together), "Not in your balance yet: 298 sats from mining, spendable in about 11 hours.");
+  assert.equal(stillMaturing("298 sats", together), "Still maturing: 298 sats from mining (spendable in about 11 hours).");
   assert.equal(maturingNote("298 sats", unknown), "Not in your balance yet: 298 sats from mining, still maturing.");
   assert.equal(maturingNote("298 sats", null), "Not in your balance yet: 298 sats from mining, still maturing.");
   assert.equal(stillMaturing("149 sats", one), "Still maturing: 149 sats from mining (spendable in about 11 hours).");
