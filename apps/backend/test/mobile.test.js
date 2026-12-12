@@ -632,3 +632,51 @@ test("decode: a service code is recognised and sent to the dashboard", async () 
   assert.equal(t.messageCode, "bridge_code");
   assert.match(t.message, /Paying SHA256 invoices/);
 });
+
+test("wallet: mined coins still maturing, and when the first can be spent", async () => {
+  let asked = null;
+  const { mobile } = harness({
+    lnd: {
+      getWalletBalance: async () => ({ confirmedBalance: "150000", unconfirmedBalance: "0", immatureCoinbaseBalance: "625" }),
+      listUnspent: async (opts) => {
+        asked = opts;
+        return { utxos: [{ amountSat: "625", immatureCoinbase: true, spendableHeight: 1000 }] };
+      },
+    },
+  });
+  const w = await mobile.wallet();
+  assert.deepEqual(asked, { includeImmature: true });
+  assert.equal(w.onchain.immatureSat, 625);
+  assert.equal(w.onchain.confirmedSat, 150000);
+  // The tip is 900: 99 blocks before a spend can go in the next one.
+  assert.deepEqual(w.onchain.maturing, { coins: 1, firstSpendableHeight: 1000, blocksUntilFirst: 99 });
+
+  // None maturing: no extra call, nothing to say.
+  let called = false;
+  const plain = await harness({ lnd: { listUnspent: async () => { called = true; return { utxos: [] }; } } }).mobile.wallet();
+  assert.equal(plain.onchain.immatureSat, 0);
+  assert.equal(plain.onchain.maturing, null);
+  assert.equal(called, false);
+});
+
+test("activity: a block's reward is a mining reward, with its wait", async () => {
+  const { mobile } = harness({
+    lnd: {
+      getOnChainTransactions: async () => [
+        { txHash: "cb", amount: "625", totalFees: "0", timeStamp: String(NOW - 100), numConfirmations: 2, blockHeight: 899, label: "", coinbase: true, spendableHeight: 1000 },
+        { txHash: "cb2", amount: "625", totalFees: "0", timeStamp: String(NOW - 90), numConfirmations: 0, blockHeight: 0, label: "", coinbase: true, spendableHeight: 0 },
+        { txHash: "t2", amount: "20000", totalFees: "0", timeStamp: String(NOW - 50), numConfirmations: 1, label: "" },
+      ],
+    },
+  });
+  const { items } = await mobile.activity({ limit: 10 });
+  const mined = items.find((i) => i.reference === "cb");
+  assert.equal(mined.description, "Mining reward");
+  assert.equal(mined.mined, true);
+  assert.equal(mined.spendableHeight, 1000);
+  assert.equal(mined.blocksUntilSpendable, 99);
+  const deposit = items.find((i) => i.reference === "t2");
+  assert.equal(deposit.mined, undefined);
+  // Without a height to count from: not known, never "spendable now".
+  assert.equal(items.find((i) => i.reference === "cb2").blocksUntilSpendable, null);
+});

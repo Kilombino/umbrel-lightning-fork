@@ -27,15 +27,6 @@
         style="width: 140px;"
         v-else
       ></span>
-      <div
-        v-if="immatureCoinbaseInSats > 0"
-        class="text-muted small"
-        v-b-tooltip.hover.right
-        title="Coinbase outputs paid to this wallet, for example by a mining pool, are not spendable until a spend of them will relay: 25920 confirmations (about 180 days) for coins mined in block 979919 or later, 6480 for older ones. They are not counted in the balance above until then."
-      >
-        + {{ immatureCoinbaseInSats | unit | localize }}
-        {{ unit | formatUnit }} from mining, maturing
-      </div>
     </template>
     <div class="wallet-content">
       <!-- transition switching between different modes -->
@@ -46,6 +37,18 @@
           key="mode-balance"
           class="wallet-mode mode-balance"
         >
+          <!-- Mined coins still maturing: in no balance yet, so say how
+               much and when, above the list that shows each of them. -->
+          <div
+            v-if="immatureCoinbaseInSats > 0"
+            class="d-flex align-items-start px-3 px-lg-4 pb-3 text-muted"
+            tabindex="0"
+            v-b-tooltip.hover.focus.bottom
+            :title="maturingTooltip"
+          >
+            <b-icon icon="hourglass-split" class="mr-2 mt-1 flex-shrink-0"></b-icon>
+            <small>{{ maturingSentence }}</small>
+          </div>
           <!-- List of transactions -->
           <!-- No transactions -->
           <div
@@ -177,37 +180,42 @@
                           : 'margin-left: 21px;'
                       "
                       v-b-tooltip.hover.bottomright
-                      :title="
-                        `${getReadableTime(tx.timestamp)} | ${
-                          tx.confirmations
-                        } confirmations`
-                      "
+                      :title="txTooltip(tx)"
                       v-if="tx.type === 'outgoing' || tx.type === 'incoming'"
                     >
-                      {{ getTimeFromNow(tx.timestamp) }}
-                      <span v-if="tx.channelAction"
-                        >&bull; {{ tx.channelAction }}</span
+                      <!-- A mined coin still maturing: how long until it
+                           can be spent matters more than when it arrived,
+                           which the tooltip keeps. -->
+                      <template v-if="tx.maturing"
+                        >{{ maturingRowLabel(tx.maturingBlocks) }}</template
                       >
-                      <span
-                        v-else-if="
-                          tx.description === 'Lightning Wallet' &&
-                            tx.type === 'outgoing'
-                        "
-                        >&bull; Channel open</span
-                      >
-                      <span
-                        v-else-if="
-                          tx.description === 'Lightning Wallet' &&
-                            tx.type === 'incoming'
-                        "
-                        >&bull; Channel close</span
-                      >
+                      <template v-else>
+                        {{ getTimeFromNow(tx.timestamp) }}
+                        <span v-if="tx.channelAction"
+                          >&bull; {{ tx.channelAction }}</span
+                        >
+                        <span
+                          v-else-if="
+                            tx.description === 'Lightning Wallet' &&
+                              tx.type === 'outgoing'
+                          "
+                          >&bull; Channel open</span
+                        >
+                        <span
+                          v-else-if="
+                            tx.description === 'Lightning Wallet' &&
+                              tx.type === 'incoming'
+                          "
+                          >&bull; Channel close</span
+                        >
+                      </template>
                     </small>
                   </div>
 
                   <div class="wallet-transaction-amount text-right">
                     <span
                       class="font-weight-bold d-block"
+                      :class="{ 'text-muted': tx.maturing }"
                       v-b-tooltip.hover.left
                       :title="tx.amount | satsToFiat"
                     >
@@ -289,6 +297,12 @@
                   >~ {{ withdraw.amount | satsToFiat }}</small
                 >
               </div>
+              <small
+                v-if="withdraw.sweep && immatureCoinbaseInSats > 0"
+                class="text-muted d-block mb-2"
+              >
+                {{ maxSentence }}
+              </small>
             </div>
 
             <label class="sr-onlsy" for="input-withdrawal-address"
@@ -629,6 +643,15 @@ import { satsToBtc, btcToSats } from "@/helpers/units.js";
 import API from "@/helpers/api";
 import { txExplorerUrl, confirmPublicExplorer } from "@/helpers/explorer";
 import getErrorMessage from "@/helpers/error-message";
+import {
+  blockNumber,
+  isFundsShortfall,
+  maturingNote,
+  maturingRowLabel,
+  stillMaturing,
+  unitWord,
+  unlocksApart,
+} from "@/helpers/maturity.js";
 
 import CountUp from "@/components/Utility/CountUp";
 import WalletError from "@/components/Utility/WalletError.vue";
@@ -691,6 +714,34 @@ export default {
     ...mapGetters({
       transactions: "bitcoin/transactions",
     }),
+    maturing() {
+      return this.$store.state.bitcoin.balance.maturing;
+    },
+    // "298 sats": the maturing amount, for a sentence.
+    maturingAmount() {
+      const f = this.$options.filters;
+      return `${f.localize(f.unit(this.immatureCoinbaseInSats))} ${unitWord(
+        this.unit,
+        this.immatureCoinbaseInSats
+      )}`;
+    },
+    maturingSentence() {
+      return maturingNote(this.maturingAmount, this.maturing);
+    },
+    maxSentence() {
+      return `Max sends what you can spend now. ${stillMaturing(this.maturingAmount, this.maturing)}`;
+    },
+    maturingTooltip() {
+      const m = this.maturing;
+      let text =
+        "Coins from mining can't be spent until they are deep enough in the chain for the network to relay a spend of them, which on this chain can take months. Until then they aren't in the balance above, and Max leaves them out.";
+      if (unlocksApart(m)) {
+        text += ` The first can be spent from block ${blockNumber(m.firstSpendableHeight)}, the last from block ${blockNumber(m.lastSpendableHeight)}.`;
+      } else if (m) {
+        text += ` It can be spent from block ${blockNumber(m.firstSpendableHeight)}.`;
+      }
+      return text;
+    },
     projectedBalanceInSats() {
       if (this.withdraw.sweep) {
         return 0;
@@ -704,6 +755,24 @@ export default {
     },
   },
   methods: {
+    maturingRowLabel(blocks) {
+      return maturingRowLabel(blocks);
+    },
+    txTooltip(tx) {
+      let text = `${this.getReadableTime(tx.timestamp)} | ${tx.confirmations} confirmations`;
+      if (tx.maturing) {
+        text += ` | mined, spendable from block ${blockNumber(tx.spendableHeight)}`;
+      }
+      return text;
+    },
+    // A send refused for funds while mined coins are still maturing: keep
+    // the refusal, and add that those coins are there but waiting.
+    shortfallText(text) {
+      if (!(this.immatureCoinbaseInSats > 0)) {
+        return text;
+      }
+      return `${text} ${stillMaturing(this.maturingAmount, this.maturing)}`;
+    },
     getTimeFromNow(timestamp) {
       return moment(timestamp).fromNow(); //used in the list of txs, eg "a few seconds ago"
     },
@@ -788,7 +857,10 @@ export default {
             const failed = this.fees[speed] && this.fees[speed].error;
             this.withdraw.feeNotice = "";
             if (failed && HARD_ESTIMATE_ERRORS.includes(failed.code)) {
-              this.error = failed.text;
+              this.error =
+                failed.code === "INSUFFICIENT_FUNDS"
+                  ? this.shortfallText(failed.text)
+                  : failed.text;
             } else {
               this.error = "";
               if (failed && failed.code) {
@@ -831,10 +903,11 @@ export default {
         this.$store.dispatch("bitcoin/getBalance");
         this.$store.dispatch("bitcoin/getTransactions");
       } catch (error) {
-        this.error = getErrorMessage(
+        const text = getErrorMessage(
           error,
           "Unable to send BTC. Please try again."
         );
+        this.error = isFundsShortfall(text) ? this.shortfallText(text) : text;
       }
       this.loading = false;
       this.withdraw.isWithdrawing = false;

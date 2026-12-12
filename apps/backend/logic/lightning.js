@@ -15,6 +15,10 @@ const constants = require("utils/const.js");
 const convert = require("utils/convert.js");
 const nodeHelpers = require("utils/nodeInfo.js");
 const { towerSessions } = require("utils/watchtower.js");
+const { createMaturingCache } = require("utils/maturing.js");
+
+// When the wallet card's maturing coins can be spent, kept per block.
+const maturingCache = createMaturingCache();
 
 const UNIMPLEMENTED_CODE = 12;
 
@@ -499,9 +503,15 @@ async function getOnChainTransactions() {
     for (const transaction of transactions) {
       const txHash = transaction.txHash;
   
-      // A channel resize first: its transaction spends a channel's funding
-      // output like a close and creates one like an open.
-      if (isSpliceLabel(transaction.label)) {
+      // A block's reward, paid to this wallet, first: it has no inputs,
+      // so it is never a channel's transaction. Spendable only once a
+      // spend of it would relay, from the block the node gives
+      // (spendableHeight); the page counts the wait (helpers/maturity.js).
+      if (transaction.coinbase) {
+        transaction.type = "MINED";
+      } else if (isSpliceLabel(transaction.label)) {
+        // A channel resize next: its transaction spends a channel's
+        // funding output like a close and creates one like an open.
         transaction.type = "CHANNEL_RESIZE";
       } else if (openChannelTransactions.includes(txHash)) {
         transaction.type = "CHANNEL_OPEN";
@@ -878,8 +888,28 @@ async function getSyncStatus() {
 }
 
 // Returns the wallet balance and pending confirmation balance.
-function getWalletBalance() {
-  return lndService.getWalletBalance();
+// The wallet's balance. With `maturing`, while it holds mined coins still
+// maturing, also when they can be spent (`maturing`): a getinfo, and a coin
+// listing once per block (maturingCache). Only the wallet card asks, not the
+// widgets. The wait is counted from the node's tip only while the wallet is
+// synced to it; otherwise the summary says when by block, not how long. If
+// the calls fail, the balance is still answered.
+async function getWalletBalance({ maturing = false } = {}) {
+  const balance = await lndService.getWalletBalance();
+  if (maturing && Number(balance.immatureCoinbaseBalance) > 0) {
+    try {
+      const info = await lndService.getInfo();
+      balance.maturing = await maturingCache({
+        tip: info && info.blockHeight,
+        synced: Boolean(info && info.syncedToChain),
+        immatureSat: balance.immatureCoinbaseBalance,
+        list: () => lndService.listUnspent({ includeImmature: true }),
+      });
+    } catch (error) {
+      balance.maturing = null;
+    }
+  }
+  return balance;
 }
 
 // Creates and initialized a Lightning wallet.

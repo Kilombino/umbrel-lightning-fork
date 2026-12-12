@@ -557,10 +557,14 @@ function getOnChainTransactions() {
     .then((grpcResponse) => grpcResponse.transactions);
 }
 
-async function listUnspent() {
+// The wallet's spendable coins. With includeImmature, also its mined coins
+// still maturing, marked immatureCoinbase (a node before that option lists
+// only the spendable ones).
+async function listUnspent({ includeImmature = false } = {}) {
   const rpcPayload = {
     min_confs: 1,
     max_confs: 10000000, // Use arbitrarily high maximum confirmation limit.
+    include_immature: Boolean(includeImmature),
   };
 
   const conn = await initializeRPCClient();
@@ -569,7 +573,7 @@ async function listUnspent() {
     conn.lightning,
     conn.lightning.listUnspent,
     rpcPayload,
-    "estimate fee request"
+    "list unspent coins"
   );
 }
 

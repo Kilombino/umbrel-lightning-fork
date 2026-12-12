@@ -7,6 +7,7 @@
 const { ValidationError } = require("../models/errors.js");
 const { parseAddress, otherNetwork } = require("../utils/bitcoinAddress.js");
 const { setsBlake2b: bolt12SetsBlake2b } = require("../utils/bolt12Features.js");
+const { blocksUntilSpendable, walletTipOf, createMaturingCache } = require("../utils/maturing.js");
 const {
   routingFeeLimit,
   MIN_HOLD_SECONDS,
@@ -337,6 +338,8 @@ function createMobile({
   // Descriptions of paid invoices, by payment hash: a payment does not carry
   // its invoice's description, so it is read from the invoice once.
   const descriptions = new Map();
+  // When maturing coins can be spent, kept per block (utils/maturing.js).
+  const maturingCache = createMaturingCache();
 
   async function describePayment(p) {
     const hash = p.paymentHash;
@@ -382,6 +385,31 @@ function createMobile({
     };
   }
 
+  // When mined coins still maturing can be spent: asked only while there
+  // are some, and null if the node doesn't say or can't be asked.
+  async function maturing(immatureSat, state) {
+    if (!(immatureSat > 0)) {
+      return null;
+    }
+    try {
+      // Counted from the node's tip only while the wallet is synced to
+      // it; the coin listing runs once per block.
+      const summary = await maturingCache({
+        tip: state && state.blockHeight,
+        synced: Boolean(state && state.syncedToChain),
+        immatureSat,
+        list: () => lnd().listUnspent({ includeImmature: true }),
+      });
+      return summary && {
+        coins: summary.coins,
+        firstSpendableHeight: summary.firstSpendableHeight,
+        blocksUntilFirst: summary.blocksUntilFirst,
+      };
+    } catch (error) {
+      return null;
+    }
+  }
+
   // The two balances the app shows, and what is on its way into each.
   async function wallet() {
     const [chain, channels, state] = await Promise.all([
@@ -403,6 +431,10 @@ function createMobile({
         // Part of unconfirmedSat: what channel resizes moved here and is
         // still confirming. An older app keeps showing it as unconfirmed.
         fromChannelsSat: num(channels.pendingSpliceToWalletSat),
+        // Mined coins not yet spendable, in none of the figures above, and
+        // when the first can be spent (null when the node doesn't say).
+        immatureSat: num(chain.immatureCoinbaseBalance),
+        maturing: await maturing(num(chain.immatureCoinbaseBalance), state),
       },
       lightning: {
         outboundSat: local,
@@ -1893,9 +1925,18 @@ function createMobile({
         timestamp: num(tx.timeStamp),
         status: num(tx.numConfirmations) > 0 ? "confirmed" : "pending",
         confirmations: num(tx.numConfirmations),
-        description: channelTxDescription(label),
+        description: tx.coinbase ? "Mining reward" : channelTxDescription(label),
         reference: tx.txHash,
       });
+      // A block's reward: spendable from spendableHeight. Until then
+      // blocksUntilSpendable says how many blocks are left, counted from
+      // the wallet's own tip; 0 means spendable now, null not known.
+      if (tx.coinbase) {
+        const item = items[items.length - 1];
+        item.mined = true;
+        item.spendableHeight = num(tx.spendableHeight);
+        item.blocksUntilSpendable = blocksUntilSpendable(tx.spendableHeight, walletTipOf(tx));
+      }
     }
     for (const p of (payments && payments.payments) || []) {
       const status = String(p.status || "").toUpperCase();

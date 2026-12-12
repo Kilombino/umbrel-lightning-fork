@@ -201,3 +201,84 @@ test("Tor unable to read the price: where to allow another way, on each platform
   assert.match(bridge.feedFallbackSummary("direct"), /your IP address/);
   assert.equal(bridge.feedFallbackSummary("socks5://10.0.0.2:1080"), "Read through the proxy at 10.0.0.2:1080");
 });
+
+const maturity = await load("maturity");
+
+test("a mined coin's wait reads as a hedged, rounded duration", () => {
+  const { maturityWait, maturityWhen, blockNumber } = maturity;
+  assert.equal(maturityWait(0), "less than an hour");
+  assert.equal(maturityWait(2), "less than an hour");
+  assert.equal(maturityWait(3), "about an hour");
+  assert.equal(maturityWait(6), "about an hour");
+  assert.equal(maturityWait(12), "about 2 hours");
+  // The unit comes from the rounded count: 431 and 432 blocks both read
+  // as 3 days, not 72 hours and 3 days.
+  assert.equal(maturityWait(431), "about 3 days");
+  assert.equal(maturityWait(432), "about 3 days");
+  assert.equal(maturityWait(13 * 144), "about 13 days");
+  assert.equal(maturityWait(14 * 144), "about 2 weeks");
+  assert.equal(maturityWait(6480), "about 6 weeks");
+  assert.equal(maturityWait(25920), "about 6 months");
+  assert.equal(maturityWhen(1), "within the hour");
+  assert.equal(maturityWhen(6480), "in about 6 weeks");
+  assert.equal(blockNumber(1005839), "1,005,839");
+});
+
+test("no wait reads as a count that belongs to the unit above", () => {
+  const { maturityWait } = maturity;
+  const limit = { hour: 72, day: 14, week: 10, month: Infinity };
+  for (let blocks = 3; blocks <= 60000; blocks++) {
+    const text = maturityWait(blocks);
+    const m = /^about (\d+|an?) (hour|day|week|month)s?$/.exec(text);
+    assert.ok(m, `${blocks}: ${text}`);
+    const count = /^\d+$/.test(m[1]) ? Number(m[1]) : 1;
+    assert.ok(count >= 1 && count < limit[m[2]], `${blocks}: ${text}`);
+  }
+});
+
+test("a reward's row counts from the wallet's own tip", () => {
+  const { minedRow, maturingRowLabel } = maturity;
+  // Mined at 1000, 3 confirmations: the wallet is at 1002. Spendable from
+  // 1100: 97 blocks still to be mined before a spend fits the next one.
+  assert.deepEqual(minedRow({ type: "MINED", blockHeight: 1000, numConfirmations: 3, spendableHeight: 1100 }),
+    { mined: true, maturing: true, maturingBlocks: 97, spendableHeight: 1100 });
+  // At 1099 a spend fits block 1100: spendable now.
+  const ready = minedRow({ coinbase: true, blockHeight: 1000, numConfirmations: 100, spendableHeight: 1100 });
+  assert.equal(ready.maturing, false);
+  assert.equal(ready.maturingBlocks, 0);
+  assert.equal(minedRow({ coinbase: true, blockHeight: 1000, numConfirmations: 99, spendableHeight: 1100 }).maturingBlocks, 1);
+  // Not a reward, or a node that doesn't say: nothing marked.
+  assert.equal(minedRow({ type: "ON_CHAIN_TRANSACTION_RECEIVED", blockHeight: 1000, numConfirmations: 3 }).mined, false);
+  assert.equal(minedRow({ type: "MINED", blockHeight: 1000, numConfirmations: 3, spendableHeight: 0 }).maturing, false);
+  assert.equal(maturingRowLabel(97), "Maturing · about 16 hours left");
+  assert.equal(maturingRowLabel(1), "Maturing · less than an hour left");
+  assert.equal(maturingRowLabel(null), "Maturing");
+});
+
+test("the maturing sentences, for one reward, several, and none known", () => {
+  const { maturingNote, stillMaturing, unitWord, isFundsShortfall } = maturity;
+  const one = { coins: 1, firstSpendableHeight: 3874, lastSpendableHeight: 3874, blocksUntilFirst: 66, blocksUntilLast: 66 };
+  const two = { coins: 2, firstSpendableHeight: 3874, lastSpendableHeight: 3905, blocksUntilFirst: 66, blocksUntilLast: 97 };
+  // Two outputs, or two rewards, that come free at the same block: one time.
+  const together = { coins: 2, firstSpendableHeight: 3874, lastSpendableHeight: 3874, blocksUntilFirst: 66, blocksUntilLast: 66 };
+  const unknown = { coins: 2, blocksUntilFirst: null, blocksUntilLast: null };
+  assert.equal(maturingNote("149 sats", one), "Not in your balance yet: 149 sats from mining, spendable in about 11 hours.");
+  assert.equal(maturingNote("298 sats", two),
+    "Not in your balance yet: 298 sats from mining. The first can be spent in about 11 hours, the last in about 16 hours.");
+  assert.equal(maturingNote("298 sats", together), "Not in your balance yet: 298 sats from mining, spendable in about 11 hours.");
+  assert.equal(stillMaturing("298 sats", together), "Still maturing: 298 sats from mining (spendable in about 11 hours).");
+  assert.equal(maturingNote("298 sats", unknown), "Not in your balance yet: 298 sats from mining, still maturing.");
+  assert.equal(maturingNote("298 sats", null), "Not in your balance yet: 298 sats from mining, still maturing.");
+  assert.equal(stillMaturing("149 sats", one), "Still maturing: 149 sats from mining (spendable in about 11 hours).");
+  assert.equal(stillMaturing("298 sats", two), "Still maturing: 298 sats from mining (the first can be spent in about 11 hours).");
+  assert.equal(stillMaturing("298 sats", null), "Still maturing: 298 sats from mining.");
+  assert.equal(unitWord("sats", 1), "sat");
+  assert.equal(unitWord("sats", 298), "sats");
+  assert.equal(unitWord("btc", 298), "BTC");
+  assert.ok(isFundsShortfall("insufficient funds available to construct transaction"));
+  assert.ok(isFundsShortfall("Not enough confirmed funds for this amount and its fee."));
+  // lnd's refusal when a channel's funding can't be covered.
+  assert.ok(isFundsShortfall("not enough witness outputs to create funding transaction, need 0.01 BTC only have 0.005 BTC available"));
+  assert.ok(!isFundsShortfall("insufficient fee"));
+  assert.ok(!isFundsShortfall("min relay fee not met"));
+});

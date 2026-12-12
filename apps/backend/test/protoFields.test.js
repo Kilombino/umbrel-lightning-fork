@@ -92,3 +92,20 @@ test("offers fields for private offers carry Lightning Fork's numbers", () => {
   assert.equal(field("CreateOfferRequest", "no_issuer_id").id, 10);
   assert.equal(field("Offer", "path_introduction_nodes").id, 16);
 });
+
+// Mined coins still maturing: the fields the wallet card and transaction
+// list read, with lnd's numbers.
+test("coinbase maturity fields carry lnd's numbers", () => {
+  const want = {
+    Transaction: { coinbase: 1001, spendable_height: 1002 },
+    Utxo: { immature_coinbase: 1001, spendable_height: 1002 },
+    ListUnspentRequest: { include_immature: 1001 },
+    WalletBalanceResponse: { immature_coinbase_balance: 1001 },
+  };
+  for (const [message, fields] of Object.entries(want)) {
+    const have = fieldsOf([message]);
+    for (const [name, id] of Object.entries(fields)) {
+      assert.deepEqual(have.find((f) => f.name === name), { name, id }, `${message}.${name}`);
+    }
+  }
+});
