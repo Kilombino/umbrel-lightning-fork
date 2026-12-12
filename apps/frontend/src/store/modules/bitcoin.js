@@ -1,5 +1,6 @@
 import API from "@/helpers/api";
 import { toPrecision } from "@/helpers/units";
+import { minedRow } from "@/helpers/maturity.js";
 
 // Initial state
 const state = () => ({
@@ -350,12 +351,9 @@ const getters = {
 
         // A block's reward paid to this wallet, and while it matures, how
         // many blocks are left before it can be spent.
-        let maturingBlocks = 0;
-        if (tx.type === "MINED") {
+        const mined = minedRow(tx);
+        if (mined.mined) {
           description = "Mining reward";
-          if (Number(tx.spendableHeight) > 0 && Number(tx.numConfirmations) > 0) {
-            maturingBlocks = Number(tx.blocksUntilSpendable) || 0;
-          }
         } else if (tx.type === "CHANNEL_RESIZE") {
           description = "Lightning Wallet";
           channelAction = "Channel resize";
@@ -377,9 +375,10 @@ const getters = {
           hash: tx.txHash,
           confirmations: tx.numConfirmations,
           channelAction,
-          mined: tx.type === "MINED",
-          maturingBlocks,
-          spendableHeight: Number(tx.spendableHeight) || 0,
+          mined: mined.mined,
+          maturing: mined.maturing,
+          maturingBlocks: mined.maturingBlocks,
+          spendableHeight: mined.spendableHeight,
         });
       });
 

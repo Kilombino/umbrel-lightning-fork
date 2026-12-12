@@ -28,7 +28,7 @@ router.post(
 router.get(
   "/btc",
   safeHandler((req, res) =>
-    lightningLogic.getWalletBalance().then(balance => res.json(balance))
+    lightningLogic.getWalletBalance({ maturing: true }).then(balance => res.json(balance))
   )
 );
 

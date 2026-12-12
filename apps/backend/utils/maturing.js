@@ -4,22 +4,35 @@
 // with an older node nothing here says when.
 
 // Blocks still to be mined before a spend of a coin spendable from block
-// `spendableHeight` can go in the next one, with the chain at `tip`.
+// `spendableHeight` can go in the next one, with the wallet's chain at `tip`:
+// 0 when it can be spent now, null when that can't be told (no height, or no
+// tip). Never 0 for "don't know", which would read as spendable.
 function blocksUntilSpendable(spendableHeight, tip) {
   const height = Number(spendableHeight) || 0;
   const at = Number(tip) || 0;
   if (height <= 0 || at <= 0) {
-    return 0;
+    return null;
   }
   return Math.max(0, height - at - 1);
 }
 
+// The wallet's tip as a transaction shows it: its block plus its
+// confirmations, less one. The node counts confirmations from the wallet's
+// own synced height, which is what it decides spendability by; the chain
+// backend's tip can be ahead of it while the wallet catches up.
+function walletTipOf(tx) {
+  const height = Number(tx && tx.blockHeight) || 0;
+  const confirmations = Number(tx && tx.numConfirmations) || 0;
+  return height > 0 && confirmations > 0 ? height + confirmations - 1 : 0;
+}
+
 // A summary of the maturing coins in a listUnspent answer made with
-// includeImmature: how many, how much, and when the first can be spent. Null
+// includeImmature: how many, how much, and when the first and last can be
+// spent, counted from `tip` (null counts when the tip isn't known). Null
 // when there are none, or the node doesn't mark them.
 function maturingSummary(utxos, tip) {
   const coins = (utxos || []).filter((u) => u && u.immatureCoinbase && Number(u.spendableHeight) > 0);
-  if (!coins.length || !(Number(tip) > 0)) {
+  if (!coins.length) {
     return null;
   }
   const first = Math.min(...coins.map((u) => Number(u.spendableHeight)));
@@ -34,4 +47,4 @@ function maturingSummary(utxos, tip) {
   };
 }
 
-module.exports = { blocksUntilSpendable, maturingSummary };
+module.exports = { blocksUntilSpendable, walletTipOf, maturingSummary };

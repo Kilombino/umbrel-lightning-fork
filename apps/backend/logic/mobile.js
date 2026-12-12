@@ -7,7 +7,7 @@
 const { ValidationError } = require("../models/errors.js");
 const { parseAddress, otherNetwork } = require("../utils/bitcoinAddress.js");
 const { setsBlake2b: bolt12SetsBlake2b } = require("../utils/bolt12Features.js");
-const { blocksUntilSpendable, maturingSummary } = require("../utils/maturing.js");
+const { blocksUntilSpendable, walletTipOf, maturingSummary } = require("../utils/maturing.js");
 const {
   routingFeeLimit,
   MIN_HOLD_SECONDS,
@@ -391,7 +391,9 @@ function createMobile({
     }
     try {
       const coins = await lnd().listUnspent({ includeImmature: true });
-      const summary = maturingSummary(coins && coins.utxos, state && state.blockHeight);
+      // Counted from the node's tip only while the wallet is synced to it.
+      const tip = state && state.syncedToChain ? state.blockHeight : 0;
+      const summary = maturingSummary(coins && coins.utxos, tip);
       return summary && {
         coins: summary.coins,
         firstSpendableHeight: summary.firstSpendableHeight,
@@ -1902,13 +1904,6 @@ function createMobile({
       const texts = await Promise.all(chunk.map((p) => describePayment(p)));
       chunk.forEach((p, k) => descriptionsByHash.set(p.paymentHash, texts[k]));
     }
-    // The tip, for how long a mined coin has left; asked only when there
-    // is one, and 0 (saying nothing) if it can't be.
-    const tip = (txs || []).some((tx) => tx.coinbase)
-      ? await Promise.resolve()
-          .then(() => lnd().getInfo())
-          .then((i) => num(i && i.blockHeight), () => 0)
-      : 0;
     const items = [];
     for (const tx of txs || []) {
       const amount = num(tx.amount);
@@ -1927,13 +1922,14 @@ function createMobile({
         description: tx.coinbase ? "Mining reward" : channelTxDescription(label),
         reference: tx.txHash,
       });
-      // A block's reward: spendable from spendableHeight; until then
-      // blocksUntilSpendable says how many blocks are left.
+      // A block's reward: spendable from spendableHeight. Until then
+      // blocksUntilSpendable says how many blocks are left, counted from
+      // the wallet's own tip; 0 means spendable now, null not known.
       if (tx.coinbase) {
         const item = items[items.length - 1];
         item.mined = true;
         item.spendableHeight = num(tx.spendableHeight);
-        item.blocksUntilSpendable = num(tx.numConfirmations) > 0 ? blocksUntilSpendable(tx.spendableHeight, tip) : 0;
+        item.blocksUntilSpendable = blocksUntilSpendable(tx.spendableHeight, walletTipOf(tx));
       }
     }
     for (const p of (payments && payments.payments) || []) {

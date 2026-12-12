@@ -41,8 +41,9 @@
                much and when, above the list that shows each of them. -->
           <div
             v-if="immatureCoinbaseInSats > 0"
-            class="d-flex align-items-start px-3 px-lg-4 pb-3 text-muted maturing-note"
-            v-b-tooltip.hover.bottom
+            class="d-flex align-items-start px-3 px-lg-4 pb-3 text-muted"
+            tabindex="0"
+            v-b-tooltip.hover.focus.bottom
             :title="maturingTooltip"
           >
             <b-icon icon="hourglass-split" class="mr-2 mt-1 flex-shrink-0"></b-icon>
@@ -182,11 +183,11 @@
                       :title="txTooltip(tx)"
                       v-if="tx.type === 'outgoing' || tx.type === 'incoming'"
                     >
-                      <!-- A mined coin still maturing: when it can be
-                           spent matters more than when it arrived, which
-                           the tooltip keeps. -->
-                      <template v-if="tx.maturingBlocks > 0"
-                        >Spendable {{ maturityWhen(tx.maturingBlocks) }}</template
+                      <!-- A mined coin still maturing: how long until it
+                           can be spent matters more than when it arrived,
+                           which the tooltip keeps. -->
+                      <template v-if="tx.maturing"
+                        >{{ maturingRowLabel(tx.maturingBlocks) }}</template
                       >
                       <template v-else>
                         {{ getTimeFromNow(tx.timestamp) }}
@@ -214,7 +215,7 @@
                   <div class="wallet-transaction-amount text-right">
                     <span
                       class="font-weight-bold d-block"
-                      :class="{ 'text-muted': tx.maturingBlocks > 0 }"
+                      :class="{ 'text-muted': tx.maturing }"
                       v-b-tooltip.hover.left
                       :title="tx.amount | satsToFiat"
                     >
@@ -642,7 +643,14 @@ import { satsToBtc, btcToSats } from "@/helpers/units.js";
 import API from "@/helpers/api";
 import { txExplorerUrl, confirmPublicExplorer } from "@/helpers/explorer";
 import getErrorMessage from "@/helpers/error-message";
-import { maturityWhen, blockNumber } from "@/helpers/maturity.js";
+import {
+  blockNumber,
+  isFundsShortfall,
+  maturingNote,
+  maturingRowLabel,
+  stillMaturing,
+  unitWord,
+} from "@/helpers/maturity.js";
 
 import CountUp from "@/components/Utility/CountUp";
 import WalletError from "@/components/Utility/WalletError.vue";
@@ -708,43 +716,26 @@ export default {
     maturing() {
       return this.$store.state.bitcoin.balance.maturing;
     },
-    // "298 Sats": the maturing amount in the selected unit.
+    // "298 sats": the maturing amount, for a sentence.
     maturingAmount() {
       const f = this.$options.filters;
-      return `${f.localize(f.unit(this.immatureCoinbaseInSats))} ${f.formatUnit(
+      return `${f.localize(f.unit(this.immatureCoinbaseInSats))} ${unitWord(
         this.unit,
         this.immatureCoinbaseInSats
       )}`;
     },
-    // When the mined coins, or the first of them, can be spent; null when
-    // the node doesn't say.
-    maturingWhen() {
-      const m = this.maturing;
-      return m ? { when: maturityWhen(m.blocksUntilFirst), many: m.coins > 1 } : null;
-    },
     maturingSentence() {
-      const w = this.maturingWhen;
-      if (!w) {
-        return `${this.maturingAmount} from mining is maturing and can't be spent yet.`;
-      }
-      return w.many
-        ? `${this.maturingAmount} from mining is maturing; the first of it can be spent ${w.when}.`
-        : `${this.maturingAmount} from mining can be spent ${w.when}.`;
+      return maturingNote(this.maturingAmount, this.maturing);
     },
     maxSentence() {
-      const w = this.maturingWhen;
-      const start = `Max sends what you can spend now. The ${this.maturingAmount} from mining stays in your wallet`;
-      if (!w) {
-        return `${start} until it matures.`;
-      }
-      return `${start}; ${w.many ? "the first of it" : "it"} can be spent ${w.when}.`;
+      return `Max sends what you can spend now. ${stillMaturing(this.maturingAmount, this.maturing)}`;
     },
     maturingTooltip() {
       const m = this.maturing;
       let text =
         "Coins from mining can't be spent until they are deep enough in the chain for the network to relay a spend of them, which on this chain can take months. Until then they aren't in the balance above, and Max leaves them out.";
       if (m && m.coins > 1) {
-        text += ` The first can be spent from block ${blockNumber(m.firstSpendableHeight)}, and the last from block ${blockNumber(m.lastSpendableHeight)}, ${maturityWhen(m.blocksUntilLast)}.`;
+        text += ` The first can be spent from block ${blockNumber(m.firstSpendableHeight)}, the last from block ${blockNumber(m.lastSpendableHeight)}.`;
       } else if (m) {
         text += ` It can be spent from block ${blockNumber(m.firstSpendableHeight)}.`;
       }
@@ -763,27 +754,23 @@ export default {
     },
   },
   methods: {
-    maturityWhen(blocks) {
-      return maturityWhen(blocks);
+    maturingRowLabel(blocks) {
+      return maturingRowLabel(blocks);
     },
     txTooltip(tx) {
       let text = `${this.getReadableTime(tx.timestamp)} | ${tx.confirmations} confirmations`;
-      if (tx.maturingBlocks > 0) {
+      if (tx.maturing) {
         text += ` | mined, spendable from block ${blockNumber(tx.spendableHeight)}`;
       }
       return text;
     },
-    // A send refused for funds, when mined coins are still maturing: say the
-    // money is there but waiting, rather than that it isn't there.
+    // A send refused for funds while mined coins are still maturing: keep
+    // the refusal, and add that those coins are there but waiting.
     shortfallText(text) {
       if (!(this.immatureCoinbaseInSats > 0)) {
         return text;
       }
-      const w = this.maturingWhen;
-      const when = w
-        ? `${w.many ? "the first of it" : "it"} can be spent ${w.when}`
-        : "it can't be spent until it matures";
-      return `Not enough spendable funds for this amount and its fee. ${this.maturingAmount} from mining is still maturing: ${when}.`;
+      return `${text} ${stillMaturing(this.maturingAmount, this.maturing)}`;
     },
     getTimeFromNow(timestamp) {
       return moment(timestamp).fromNow(); //used in the list of txs, eg "a few seconds ago"
@@ -919,9 +906,7 @@ export default {
           error,
           "Unable to send BTC. Please try again."
         );
-        this.error = /insufficient|not enough/i.test(text)
-          ? this.shortfallText(text)
-          : text;
+        this.error = isFundsShortfall(text) ? this.shortfallText(text) : text;
       }
       this.loading = false;
       this.withdraw.isWithdrawing = false;

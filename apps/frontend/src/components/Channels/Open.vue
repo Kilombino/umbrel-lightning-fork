@@ -126,6 +126,7 @@ import { mapState } from "vuex";
 
 import API from "@/helpers/api";
 import getErrorMessage from "@/helpers/error-message";
+import { isFundsShortfall, stillMaturing, unitWord } from "@/helpers/maturity.js";
 import { satsToBtc, btcToSats } from "@/helpers/units.js";
 
 import SatsBtcSwitch from "@/components/Utility/SatsBtcSwitch";
@@ -193,6 +194,8 @@ export default {
     ...mapState({
       unit: (state) => state.system.unit,
       confirmedBtcBalance: (state) => state.bitcoin.balance.confirmed,
+      immatureCoinbaseInSats: (state) => state.bitcoin.balance.immatureCoinbase || 0,
+      maturing: (state) => state.bitcoin.balance.maturing,
       mempoolFees: (state) => state.bitcoin.mempoolFees,
       channels: (state) => state.lightning.channels,
     }),
@@ -240,7 +243,7 @@ export default {
       const sized = this.fee[this.selectedFee.speed || "fast"];
       if (sized && sized.error && HARD_ESTIMATE_ERRORS.includes(sized.errorCode)) {
         this.isOpening = false;
-        this.error = sized.error;
+        this.error = this.withMaturing(sized.error, sized.errorCode);
         return;
       }
 
@@ -313,11 +316,24 @@ export default {
         }, 200);
       } catch (error) {
         this.isOpening = false;
-        this.error = getErrorMessage(
-          error,
-          "Unable to open channel. Please try again."
+        this.error = this.withMaturing(
+          getErrorMessage(error, "Unable to open channel. Please try again.")
         );
       }
+    },
+    // A refusal for funds while mined coins are still maturing: keep it,
+    // and add that those coins are there but can't fund a channel yet.
+    withMaturing(text, code) {
+      const funds = code === "INSUFFICIENT_FUNDS" || isFundsShortfall(text);
+      if (!funds || !(this.immatureCoinbaseInSats > 0)) {
+        return text;
+      }
+      const f = this.$options.filters;
+      const amount = `${f.localize(f.unit(this.immatureCoinbaseInSats))} ${unitWord(
+        this.unit,
+        this.immatureCoinbaseInSats
+      )}`;
+      return `${text} ${stillMaturing(amount, this.maturing)}`;
     },
 
     async fetchFees() {
@@ -377,7 +393,7 @@ export default {
             const fast = estimates.fast;
             if (fast && fast.text) {
               if (HARD_ESTIMATE_ERRORS.includes(fast.code)) {
-                this.error = fast.text;
+                this.error = this.withMaturing(fast.text, fast.code);
               } else {
                 this.feeNotice = `${fast.text} A custom fee rate can still be set.`;
               }

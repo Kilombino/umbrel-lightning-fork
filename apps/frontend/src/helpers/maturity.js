@@ -1,5 +1,6 @@
-// How long until a mined coin can be spent, said coarsely enough that nobody
-// mistakes it for a promise.
+// Mined coins still maturing: how long until they can be spent, and the
+// sentences the wallet card says it in. Pure functions, tested under plain
+// Node (test/helpers.test.mjs).
 //
 // The block count is exact; turning it into a duration needs an assumed block
 // interval. This uses the ten-minute target rather than a measured rate: it is
@@ -14,7 +15,10 @@ const BLOCKS_PER_MONTH = BLOCKS_PER_DAY * 30;
 
 function unit(count, name) {
   const n = Math.max(1, count);
-  return `about ${n} ${name}${n === 1 ? "" : "s"}`;
+  if (n === 1) {
+    return name === "hour" ? "about an hour" : `about a ${name}`;
+  }
+  return `about ${n} ${name}s`;
 }
 
 // A wait of `blocks` blocks: the blocks still to be mined before a spend can
@@ -41,7 +45,7 @@ export function maturityWait(blocks) {
 }
 
 // "in about 3 weeks", or "within the hour" for the last few blocks, for use
-// after "spendable".
+// after "can be spent".
 export function maturityWhen(blocks) {
   const wait = maturityWait(blocks);
   return wait === "less than an hour" ? "within the hour" : `in ${wait}`;
@@ -50,4 +54,80 @@ export function maturityWhen(blocks) {
 // A block height as people read it: 1,005,839.
 export function blockNumber(height) {
   return Number(height || 0).toLocaleString("en-US");
+}
+
+// Whether a wait is known: a count of blocks, not null or undefined.
+const known = (blocks) => blocks !== null && blocks !== undefined && Number.isFinite(Number(blocks));
+
+// A transaction list row for a block's reward, from the node's fields: the
+// wallet's tip is the transaction's block plus its confirmations, less one,
+// so the wait is counted from the chain the wallet decides by.
+// Returns { mined, maturing, maturingBlocks, spendableHeight }.
+export function minedRow(tx) {
+  const spendableHeight = Number(tx && tx.spendableHeight) || 0;
+  const height = Number(tx && tx.blockHeight) || 0;
+  const confirmations = Number(tx && tx.numConfirmations) || 0;
+  const mined = Boolean(tx && (tx.coinbase || tx.type === "MINED"));
+  if (!mined || spendableHeight <= 0 || height <= 0 || confirmations <= 0) {
+    return { mined, maturing: false, maturingBlocks: null, spendableHeight };
+  }
+  const walletTip = height + confirmations - 1;
+  const blocks = spendableHeight - walletTip - 1;
+  return { mined, maturing: blocks > 0, maturingBlocks: Math.max(0, blocks), spendableHeight };
+}
+
+// The second line of a maturing reward's row.
+export function maturingRowLabel(blocks) {
+  return known(blocks) ? `Maturing · ${maturityWait(blocks)} left` : "Maturing";
+}
+
+// When the maturing coins can be spent, as a clause: "the first can be spent
+// in about 3 weeks", "it can be spent in about 3 weeks", or "" when the node
+// doesn't say. `maturing` is the backend's summary ({ coins, blocksUntilFirst,
+// blocksUntilLast }) or null.
+function whenClause(maturing) {
+  if (!maturing || !known(maturing.blocksUntilFirst)) {
+    return "";
+  }
+  return Number(maturing.coins) > 1
+    ? `the first can be spent ${maturityWhen(maturing.blocksUntilFirst)}`
+    : `spendable ${maturityWhen(maturing.blocksUntilFirst)}`;
+}
+
+// The note above the transaction list. `amount` is the formatted amount with
+// its unit ("298 sats").
+export function maturingNote(amount, maturing) {
+  const base = `Not in your balance yet: ${amount} from mining`;
+  if (!maturing || !known(maturing.blocksUntilFirst)) {
+    return `${base}, still maturing.`;
+  }
+  if (Number(maturing.coins) > 1) {
+    const last = known(maturing.blocksUntilLast)
+      ? `, the last ${maturityWhen(maturing.blocksUntilLast)}`
+      : "";
+    return `${base}. The first can be spent ${maturityWhen(maturing.blocksUntilFirst)}${last}.`;
+  }
+  return `${base}, spendable ${maturityWhen(maturing.blocksUntilFirst)}.`;
+}
+
+// One sentence for wherever a send or Max leaves the maturing coins out:
+// "Still maturing: 298 sats from mining (the first can be spent in about 3
+// weeks)."
+export function stillMaturing(amount, maturing) {
+  const when = whenClause(maturing);
+  return `Still maturing: ${amount} from mining${when ? ` (${when})` : ""}.`;
+}
+
+// The unit word after a number, in a sentence: "sats" or "BTC".
+export function unitWord(unitName, sats) {
+  if (unitName === "btc") {
+    return "BTC";
+  }
+  return Number(sats) === 1 ? "sat" : "sats";
+}
+
+// Whether a node's or the dashboard's refusal is about funds, not a fee or
+// anything else that says "insufficient".
+export function isFundsShortfall(text) {
+  return /insufficient funds|not enough (confirmed |spendable )?(on-chain )?funds/i.test(String(text || ""));
 }

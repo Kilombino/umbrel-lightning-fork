@@ -8,7 +8,7 @@ const Module = require("module");
 process.env.NODE_PATH = path.join(__dirname, "..");
 Module._initPaths();
 
-const { blocksUntilSpendable, maturingSummary } = require("utils/maturing.js");
+const { blocksUntilSpendable, walletTipOf, maturingSummary } = require("utils/maturing.js");
 
 const state = {};
 const stub = {
@@ -20,7 +20,7 @@ const stub = {
     }
     return { utxos: state.utxos };
   },
-  getInfo: async () => ({ blockHeight: state.tip }),
+  getInfo: async () => ({ blockHeight: state.tip, syncedToChain: state.synced !== false }),
   getOnChainTransactions: async () => state.txs,
   getOpenChannels: async () => [],
   getClosedChannels: async () => [],
@@ -42,12 +42,15 @@ function reset(over = {}) {
 
 const coin = (amountSat, spendableHeight) => ({ amountSat: String(amountSat), immatureCoinbase: true, spendableHeight });
 
-test("blocks until spendable: the next block can hold the spend at zero", () => {
+test("blocks until spendable: the next block can hold the spend at zero; unknown is null", () => {
   assert.equal(blocksUntilSpendable(1101, 1000), 100);
   assert.equal(blocksUntilSpendable(1001, 1000), 0);
   assert.equal(blocksUntilSpendable(900, 1000), 0);
-  assert.equal(blocksUntilSpendable(0, 1000), 0);
-  assert.equal(blocksUntilSpendable(1101, 0), 0);
+  assert.equal(blocksUntilSpendable(0, 1000), null);
+  assert.equal(blocksUntilSpendable(1101, 0), null);
+  // The wallet's tip from a transaction: its block plus confirmations, less one.
+  assert.equal(walletTipOf({ blockHeight: 1000, numConfirmations: 3 }), 1002);
+  assert.equal(walletTipOf({ blockHeight: 0, numConfirmations: 0 }), 0);
 });
 
 test("the summary names the first and last coin to come free", () => {
@@ -61,27 +64,41 @@ test("the summary names the first and last coin to come free", () => {
     lastSpendableHeight: 1500, blocksUntilLast: 499,
   });
   assert.equal(maturingSummary([], 1000), null);
-  assert.equal(maturingSummary([coin(1, 1200)], 0), null);
+  // No tip: which blocks, but not how long.
+  const blind = maturingSummary([coin(1, 1200)], 0);
+  assert.equal(blind.firstSpendableHeight, 1200);
+  assert.equal(blind.blocksUntilFirst, null);
 });
 
-test("the balance says when maturing coins come free, asking only while there are some", async () => {
+test("the balance says when maturing coins come free, only for the wallet card", async () => {
+  reset({ balance: { totalBalance: "100", immatureCoinbaseBalance: "500" }, utxos: [coin(500, 1300)] });
+  const polled = await lightning.getWalletBalance();
+  assert.equal(polled.maturing, undefined);
+  assert.equal(state.listUnspentOpts, undefined, "widgets polling the balance cost no extra calls");
+
   reset({ balance: { totalBalance: "100", immatureCoinbaseBalance: "0" } });
-  const plain = await lightning.getWalletBalance();
+  const plain = await lightning.getWalletBalance({ maturing: true });
   assert.equal(plain.maturing, undefined);
   assert.equal(state.listUnspentOpts, undefined, "no extra call without maturing coins");
 
   reset({ balance: { totalBalance: "100", immatureCoinbaseBalance: "500" }, utxos: [coin(500, 1300)] });
-  const mining = await lightning.getWalletBalance();
+  const mining = await lightning.getWalletBalance({ maturing: true });
   assert.deepEqual(state.listUnspentOpts, { includeImmature: true });
   assert.equal(mining.maturing.blocksUntilFirst, 299);
   assert.equal(mining.maturing.coins, 1);
 
+  // A wallet still catching up: which block, not how long.
+  reset({ balance: { totalBalance: "100", immatureCoinbaseBalance: "500" }, utxos: [coin(500, 1300)], synced: false });
+  const syncing = await lightning.getWalletBalance({ maturing: true });
+  assert.equal(syncing.maturing.firstSpendableHeight, 1300);
+  assert.equal(syncing.maturing.blocksUntilFirst, null);
+
   // An older node lists no maturing coins: the balance is still answered.
   reset({ balance: { totalBalance: "100", immatureCoinbaseBalance: "500" }, utxos: [] });
-  assert.equal((await lightning.getWalletBalance()).maturing, null);
+  assert.equal((await lightning.getWalletBalance({ maturing: true })).maturing, null);
 
   reset({ balance: { totalBalance: "100", immatureCoinbaseBalance: "500" }, unspentError: new Error("down") });
-  const failed = await lightning.getWalletBalance();
+  const failed = await lightning.getWalletBalance({ maturing: true });
   assert.equal(failed.totalBalance, "100");
   assert.equal(failed.maturing, null);
 });
@@ -90,7 +107,7 @@ test("a block's reward is listed as mined, with its wait", async () => {
   reset({
     tip: 1000,
     txs: [
-      { txHash: "aa", amount: "625", coinbase: true, spendableHeight: 1100, destAddresses: ["bcrt1q"], label: "" },
+      { txHash: "aa", amount: "625", coinbase: true, spendableHeight: 1100, blockHeight: 990, numConfirmations: 11, destAddresses: ["bcrt1q"], label: "" },
       { txHash: "bb", amount: "5000", coinbase: false, spendableHeight: 0, destAddresses: ["bcrt1q"], label: "" },
     ],
   });
